@@ -101,6 +101,10 @@ A run stops after 8 supervisor turns, 20 tool calls or 60,000 tokens. The totals
 in Postgres, so they also hold across restarts and approvals. Without them, two
 agents that disagree could go on until the monthly budget is gone.
 
+The supervisor can ask the employee one question and start three rounds of research.
+After that the choice is no longer offered to it. The prompt alone wasn't enough: in
+the eval, a small model asked the same question again right after it was answered.
+
 ## Rate limits are waited out
 
 Free plans allow about ten requests a minute, and one run needs about ten. A call that

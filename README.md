@@ -11,6 +11,17 @@ an agent system that asks a human before doing anything risky.
 | [Agent service](agents/) | Working: a supervisor with research, writing, review and action agents, approval before anything risky, memory, background runs and an audit trail that can be replayed |
 | [UI](ui/) | Not started |
 
+## Agent results
+
+12 tasks, with a small local model (`qwen3:4b-instruct`), so mostly a test of the method:
+
+| System | Tasks done | Model calls | Tokens | Time | Cost per task |
+|---|---|---|---|---|---|
+| Team of agents | 6 of 12 | 10.5 | 8,601 | 207 s | $0.0031 |
+| Single agent | 4 of 12 | 2.0 | 2,183 | 23 s | $0.0008 |
+
+[What each got wrong, and how it was measured](docs/agents-eval.md)
+
 ## Gateway results
 
 | Test, at 50 requests a second | Success rate | Overhead p50 | Overhead p95 | Overhead p99 |

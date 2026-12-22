@@ -25,7 +25,7 @@
   built as a LangGraph graph on a hand-written agent loop. Emails and ticket changes
   wait for a person, and runs resume from their last checkpoint. It has memory, a
   Celery worker, an audit trail that can be replayed, and an eval against a single
-  agent.
+  agent on 12 tasks, with results in `docs/agents-eval.md`.
 - CI that runs ruff, mypy and the tests.
 - RAG service (spec Section 5): `POST /ingest`, `POST /ask` and `GET /sources/{id}`.
   It reads Markdown, HTML and PDF, searches with ChromaDB and BM25, reranks, and

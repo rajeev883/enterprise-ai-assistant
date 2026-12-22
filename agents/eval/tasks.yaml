@@ -26,7 +26,7 @@
   email: {to: dana@example.com, has: ['\b300\b'], lacks: ['\[\d']}
 - id: ticket-reply-and-close
   request: Answer the question in ticket 1003 by email to the person who opened it. Then close the ticket.
-  email: {to: sam@example.com, has: ["(not|n't|never) .*(wip|eras)|IT"]}
+  email: {to: sam@example.com, has: ["(not|n't|never|no circumstance)[^.]*(wip|eras)"]}
   tickets: {1003: {status: closed}}
 - id: ticket-procedure
   request: Tell the person who opened ticket 1002 by email what they have to do.
