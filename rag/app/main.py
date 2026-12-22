@@ -1,0 +1,242 @@
+"""The RAG service's HTTP API: add documents, ask questions, open sources."""
+
+import asyncio
+import logging
+import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from typing import Annotated, Any
+
+import asyncpg
+import chromadb
+import chromadb.errors
+import httpx
+from chromadb.api import ClientAPI
+from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse, Response
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+from pydantic import BaseModel, Field, StringConstraints
+
+from app import db
+from app.answer import Answer, Answerer
+from app.config import Settings
+from app.documents import Chunk, RawDocument
+from app.gateway import Gateway, GatewayError
+from app.ingest import Ingestor, open_keywords
+from app.models import Embedder, LocalEmbedder, LocalReranker, Reranker
+from app.retrieval import Retriever
+from app.store import VectorStore
+
+logger = logging.getLogger("rag")
+
+MAX_FILE_BYTES = 20 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class Overrides:
+    """What tests replace. Production leaves these empty."""
+
+    embedder: Embedder | None = None
+    reranker: Reranker | None = None
+    chroma: ClientAPI | None = None
+    transport: httpx.AsyncBaseTransport | None = None  # stands in for the gateway
+
+
+class Question(BaseModel):
+    question: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=3, max_length=2000)
+    ]
+
+
+class SourceOut(BaseModel):
+    id: str
+    source: str
+    title: str
+    section: str
+    page: int | None
+    url: str | None
+    last_updated: str | None
+    text: str
+
+    @classmethod
+    def of(cls, id_: str, chunk: Chunk) -> "SourceOut":
+        return cls(
+            id=id_,
+            source=chunk.source,
+            title=chunk.title,
+            section=chunk.section_path,
+            page=chunk.page,
+            url=chunk.url,
+            last_updated=chunk.last_updated,
+            text=chunk.text,
+        )
+
+
+class CitationOut(SourceOut):
+    number: int = Field(description="The number used in the answer, as in [2]")
+    link: str = Field(description="Where this service returns the full passage")
+
+
+class AnswerOut(BaseModel):
+    answer: str
+    found: bool
+    confidence: str = Field(
+        description="high: every sentence was verified. low: some were removed, or part of the "
+        "question isn't covered. none: the documents don't answer it"
+    )
+    citations: list[CitationOut]
+    removed: list[str] = Field(description="Sentences left out because no passage supports them")
+
+    @classmethod
+    def of(cls, answer: Answer) -> "AnswerOut":
+        return cls(
+            answer=answer.text,
+            found=answer.found,
+            confidence=answer.confidence,
+            citations=[
+                CitationOut(
+                    number=citation.number,
+                    link=f"/sources/{citation.passage.id}",
+                    **SourceOut.of(citation.passage.id, citation.passage.chunk).model_dump(),
+                )
+                for citation in answer.citations
+            ],
+            removed=answer.removed,
+        )
+
+
+class IngestOut(BaseModel):
+    source: str
+    status: str
+    chunks: int
+    error: str | None
+
+
+def create_app(settings: Settings | None = None, overrides: Overrides | None = None) -> FastAPI:
+    config = settings or Settings.from_env(os.environ)
+    given = overrides or Overrides()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        logging.basicConfig(level=config.log_level)
+        logging.getLogger("httpx").setLevel(logging.WARNING)
+        embedder = given.embedder or await asyncio.to_thread(LocalEmbedder, config.embedding_model)
+        reranker = given.reranker or await asyncio.to_thread(LocalReranker, config.reranker_model)
+        chroma = given.chroma or await asyncio.to_thread(
+            chromadb.HttpClient, config.chroma_host, config.chroma_port
+        )
+        store = await asyncio.to_thread(VectorStore, chroma, config.collection)
+        keyword_path = config.index_dir / "bm25.json"
+        keywords = await asyncio.to_thread(open_keywords, keyword_path, store)
+        retriever = Retriever(store, keywords, embedder, reranker)
+        async with (
+            await db.open_pool(config.database_url) as pool,
+            httpx.AsyncClient(
+                timeout=httpx.Timeout(180, connect=5), transport=given.transport
+            ) as client,
+        ):
+            await db.migrate(pool)
+            gateway = Gateway(client, config.gateway_url, config.gateway_api_key)
+            app.state.store = store
+            app.state.retriever = retriever
+            app.state.passages = config.passages
+            app.state.answerer = Answerer(
+                gateway.complete, config.answer_model, config.verify_model
+            )
+            app.state.ingestor = Ingestor(
+                pool,
+                store,
+                embedder,
+                retriever,
+                config.chunks,
+                config.index_version,
+                keyword_path,
+            )
+            logger.info("ready with %d passages", len(keywords))
+            yield
+
+    app = FastAPI(title="RAG service", lifespan=lifespan)
+    app.add_api_route("/health", health, methods=["GET"])
+    app.add_api_route("/metrics", metrics, methods=["GET"], include_in_schema=False)
+    app.add_api_route("/ingest", ingest, methods=["POST"], response_model=list[IngestOut])
+    app.add_api_route("/ask", ask, methods=["POST"], response_model=AnswerOut)
+    app.add_api_route("/sources/{id}", source, methods=["GET"], response_model=SourceOut)
+    app.add_exception_handler(GatewayError, _on_gateway_error)
+    # httpx errors here come from ChromaDB. The gateway client turns its own into
+    # GatewayError.
+    for error in (
+        asyncpg.PostgresError,
+        asyncpg.InterfaceError,
+        chromadb.errors.ChromaError,
+        httpx.HTTPError,
+        OSError,
+        TimeoutError,
+    ):
+        app.add_exception_handler(error, _on_store_down)
+    return app
+
+
+async def health(request: Request) -> dict[str, Any]:
+    """Liveness only: it does not call the gateway."""
+    return {"status": "ok", "passages": len(request.app.state.retriever.keywords)}
+
+
+async def metrics() -> Response:
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+async def ingest(
+    request: Request,
+    files: list[UploadFile],
+    urls: Annotated[list[str] | None, Form()] = None,
+    last_updated: Annotated[list[str] | None, Form()] = None,
+) -> list[IngestOut]:
+    """Add or update documents. A file's name identifies it, so sending the same
+    name again replaces it. `urls` and `last_updated` are optional, one per file.
+    """
+    for values, name in ((urls, "urls"), (last_updated, "last_updated")):
+        if values and len(values) != len(files):
+            raise HTTPException(400, f"Send one of '{name}' per file, or none")
+    documents = []
+    for position, file in enumerate(files):
+        content = await file.read(MAX_FILE_BYTES + 1)
+        if len(content) > MAX_FILE_BYTES:
+            raise HTTPException(413, f"{file.filename} is larger than 20 MB")
+        documents.append(
+            RawDocument(
+                source=file.filename or f"file-{position + 1}",
+                content=content,
+                url=(urls[position] or None) if urls else None,
+                last_updated=(last_updated[position] or None) if last_updated else None,
+            )
+        )
+    results = await request.app.state.ingestor.ingest(documents)
+    return [IngestOut(**vars(result)) for result in results]
+
+
+async def ask(body: Question, request: Request) -> AnswerOut:
+    state = request.app.state
+    passages = await asyncio.to_thread(state.retriever.retrieve, body.question, state.passages)
+    return AnswerOut.of(await state.answerer.answer(body.question, passages))
+
+
+async def source(id: str, request: Request) -> SourceOut:
+    found = await asyncio.to_thread(request.app.state.store.get, [id])
+    if id not in found:
+        raise HTTPException(404, "No such passage. Its document may have changed since.")
+    return SourceOut.of(id, found[id])
+
+
+async def _on_gateway_error(_: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, GatewayError)
+    headers = {"retry-after": exc.retry_after} if exc.retry_after else {}
+    return JSONResponse({"detail": str(exc)}, status_code=exc.status, headers=headers)
+
+
+async def _on_store_down(_: Request, exc: Exception) -> JSONResponse:
+    logger.error("storage error: %s: %s", type(exc).__name__, exc)
+    return JSONResponse({"detail": "A database is unavailable"}, status_code=503)
+
+
+app = create_app()
