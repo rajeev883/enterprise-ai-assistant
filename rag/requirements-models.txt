@@ -1,0 +1,7 @@
+# The local models. Kept apart because the tests don't need them and they are large.
+# The CPU build of PyTorch is about 200 MB. The default Linux build adds several
+# gigabytes of GPU libraries.
+--extra-index-url https://download.pytorch.org/whl/cpu
+sentence-transformers==6.3.0
+torch==2.16.0
+transformers==5.27.1

@@ -7,7 +7,7 @@ an agent system that asks a human before doing anything risky.
 | Layer | Status |
 |---|---|
 | [LLM gateway](gateway/) | Working: OpenAI-compatible endpoint, three provider adapters, streaming, model aliases, failover, circuit breaker, team keys, budgets, rate limits, usage logs and a dashboard |
-| [RAG service](rag/) | Not started |
+| [RAG service](rag/) | Working: Markdown, HTML and PDF ingestion, hybrid search with reranking, answers with checked citations, and an eval |
 | [Agent service](agents/) | Not started |
 | [UI](ui/) | Not started |
 
@@ -73,6 +73,21 @@ pip install openai
 python gateway/examples/chat.py "Explain what an LLM gateway does" cheap
 ```
 
+### Ask your documents
+
+Put the same key in `.env` as `GATEWAY_API_KEY`, then start the RAG service and
+index the example documents:
+
+```
+docker compose --profile rag up -d --build --wait
+docker compose exec rag python -m eval.fetch_corpus
+```
+
+Ask questions at <http://localhost:8001/docs> with `POST /ask`.
+[More about the RAG service](rag/README.md).
+
+### After a change
+
 After changing `.env`, run the `docker compose` command again. After changing
 `gateway/config/models.yaml`, run `docker compose restart gateway`.
 
@@ -100,7 +115,7 @@ more memory. [More about it](observability/README.md).
 ### Stopping
 
 ```
-docker compose --profile gateway --profile ollama --profile observability down
+docker compose --profile gateway --profile rag --profile ollama --profile observability down
 ```
 
 Your data stays in Docker volumes. Adding `-v` deletes it.
