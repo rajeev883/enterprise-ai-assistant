@@ -46,12 +46,36 @@ class FakeProvider:
                 return JSONResponse(
                     {"error": {"message": "slow down"}}, 429, headers={"retry-after": "7"}
                 )
+        if body.get("tools") and body["messages"][-1]["role"] == "user":
+            return self.tool_call(bool(body.get("stream")))
         if body.get("stream"):
             return StreamingResponse(self.tokens(body["model"]), media_type="text/event-stream")
         return {
             "choices": [{"message": {"content": "Hello there"}, "finish_reason": "stop"}],
             "usage": {"prompt_tokens": 3, "completion_tokens": 2},
         }
+
+    def tool_call(self, stream: bool):
+        """Ask for the tool, as OpenAI would: streamed arguments come in pieces."""
+        usage = {"prompt_tokens": 3, "completion_tokens": 2}
+        call = {"id": "call_1", "type": "function", "function": {"name": "add", "arguments": ""}}
+        if not stream:
+            call["function"]["arguments"] = '{"a": 1}'
+            message = {"role": "assistant", "content": None, "tool_calls": [call]}
+            return {
+                "choices": [{"message": message, "finish_reason": "tool_calls"}],
+                "usage": usage,
+            }
+        deltas = [
+            {"tool_calls": [{"index": 0} | call]},
+            {"tool_calls": [{"index": 0, "function": {"arguments": '{"a"'}}]},
+            {"tool_calls": [{"index": 0, "function": {"arguments": ": 1}"}}]},
+        ]
+        choices = [{"index": 0, "delta": d, "finish_reason": None} for d in deltas]
+        choices.append({"index": 0, "delta": {}, "finish_reason": "tool_calls"})
+        events = [{"choices": [c]} for c in choices] + [{"choices": [], "usage": usage}]
+        lines = [f"data: {json.dumps(event)}\n\n" for event in events] + ["data: [DONE]\n\n"]
+        return StreamingResponse(iter(lines), media_type="text/event-stream")
 
     async def tokens(self, model: str):
         def event(delta, finish_reason=None):

@@ -14,6 +14,7 @@ from app.providers.base import (
     ProviderRejected,
     ProviderTimeout,
     ProviderUnavailable,
+    Tool,
 )
 from app.providers.openai import OpenAIProvider
 from app.routing import (
@@ -21,6 +22,7 @@ from app.routing import (
     AllProvidersFailed,
     NoProviderConfigured,
     Router,
+    ToolsNotSupported,
     UnknownAlias,
 )
 
@@ -256,3 +258,39 @@ async def test_sampling_settings_are_dropped_and_reported_when_unsupported(redis
     assert route.dropped_params == ("temperature",)
     assert b"temperature" not in seen[0]
     assert b'"thinking":{"type":"disabled"}' in seen[0]
+
+
+def _with_tool_support(redis, supported):
+    providers = {n: {"type": "openai", "base_url": f"http://{n}"} for n in supported}
+    targets = [
+        {"provider": n, "model": "m", "supports_tools": able} for n, able in supported.items()
+    ]
+    config = GatewayConfig.model_validate(
+        {
+            "providers": providers,
+            "aliases": {"smart": targets},
+            "prices_per_1m_usd": {n: {"m": FREE} for n in supported},
+        }
+    )
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json=OK))
+    )
+    return Router(config, client, {}, CircuitBreaker(redis, config.routing))
+
+
+async def test_a_request_with_tools_skips_models_that_cannot_use_them(redis):
+    router = _with_tool_support(redis, {"first": False, "second": True})
+    with_tools = CompletionRequest([Message("user", "Hi")], tools=[Tool("t", "", {})])
+    route, _ = await router.complete("smart", with_tools)
+    # Nothing failed, so this doesn't count as a fallback.
+    assert (route.provider.name, route.is_fallback) == ("second", False)
+    route, _ = await router.complete("smart", REQUEST)
+    assert route.provider.name == "first"
+
+
+async def test_tools_without_any_able_model_are_refused(redis):
+    router = _with_tool_support(redis, {"first": False})
+    with pytest.raises(ToolsNotSupported):
+        await router.complete(
+            "smart", CompletionRequest([Message("user", "Hi")], tools=[Tool("t", "", {})])
+        )

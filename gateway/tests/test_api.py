@@ -26,6 +26,11 @@ def test_sdk_completion(sdk):
     assert reply.usage.total_tokens == 5
 
 
+def test_the_cost_is_in_a_header(sdk):
+    raw = sdk.chat.completions.with_raw_response.create(model="ok", messages=MESSAGES)
+    assert float(raw.headers["x-gateway-cost-usd"]) == pytest.approx(0.007)
+
+
 def test_sdk_stream_passes_tokens_through_as_they_arrive(sdk):
     stream = sdk.chat.completions.create(
         model="ok", messages=MESSAGES, stream=True, stream_options={"include_usage": True}
@@ -38,6 +43,47 @@ def test_sdk_stream_passes_tokens_through_as_they_arrive(sdk):
     # buffered the answer would deliver them together.
     assert text[1][0] - text[0][0] > 0.3
     assert chunks[-1][1].usage.total_tokens == 5
+
+
+TOOLS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "add",
+            "description": "Add one",
+            "parameters": {"type": "object", "properties": {"a": {"type": "integer"}}},
+        },
+    }
+]
+
+
+def test_sdk_tool_call_and_its_result(sdk):
+    reply = sdk.chat.completions.create(model="ok", messages=MESSAGES, tools=TOOLS)
+    assert reply.choices[0].finish_reason == "tool_calls"
+    message = reply.choices[0].message
+    assert message.content is None
+    assert (message.tool_calls[0].function.name, message.tool_calls[0].function.arguments) == (
+        "add",
+        '{"a": 1}',
+    )
+    result = {"role": "tool", "tool_call_id": message.tool_calls[0].id, "content": "2"}
+    # The SDK's own message object goes back as it is, as OpenAI's guide does it.
+    reply = sdk.chat.completions.create(
+        model="ok",
+        messages=[*MESSAGES, message.model_dump(exclude_none=True), result],
+        tools=TOOLS,
+    )
+    assert reply.choices[0].message.content == "Hello there"
+
+
+def test_sdk_streamed_tool_call(sdk):
+    stream = sdk.chat.completions.create(model="ok", messages=MESSAGES, tools=TOOLS, stream=True)
+    choices = [chunk.choices[0] for chunk in stream]
+    calls = [call for choice in choices for call in choice.delta.tool_calls or []]
+    assert [(c.index, c.id, c.function.name, c.function.arguments) for c in calls] == [
+        (0, "call_1", "add", '{"a": 1}')
+    ]
+    assert choices[-1].finish_reason == "tool_calls"
 
 
 def test_usage_chunk_is_sent_only_when_asked_for(sdk):
@@ -90,6 +136,20 @@ def test_provider_stream_is_closed_when_the_caller_disconnects(sdk, gateway):
         ({"messages": []}, "messages"),
         ({"temperature": 5}, "temperature"),
         ({"tools": []}, "tools"),
+        ({"tools": TOOLS, "tool_choice": "required"}, "tool_choice"),
+        ({"messages": [{"role": "tool", "content": "2"}]}, "messages"),
+        ({"messages": [{"role": "assistant"}]}, "messages"),
+        (
+            {
+                "messages": [
+                    {
+                        "role": "assistant",
+                        "tool_calls": [{"id": "1", "function": {"name": "a", "arguments": "{"}}],
+                    }
+                ]
+            },
+            "messages",
+        ),
         ({"messages": [{"role": "user", "content": [{"type": "image_url"}]}]}, "messages"),
     ],
 )

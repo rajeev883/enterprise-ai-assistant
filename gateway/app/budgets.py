@@ -1,5 +1,6 @@
 """Monthly budgets, cost accounting and the usage log."""
 
+import json
 import logging
 import time
 from dataclasses import dataclass, field
@@ -47,7 +48,14 @@ def estimate_tokens(text_length: int) -> int:
 
 
 def estimate_input_tokens(request: CompletionRequest) -> int:
-    return estimate_tokens(sum(len(m.content) for m in request.messages))
+    text = sum(
+        len(m.content) + sum(len(c.name) + len(c.arguments) for c in m.tool_calls)
+        for m in request.messages
+    )
+    tools = sum(
+        len(t.name) + len(t.description) + len(json.dumps(t.parameters)) for t in request.tools
+    )
+    return estimate_tokens(text + tools)
 
 
 @dataclass(slots=True)

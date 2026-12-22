@@ -16,7 +16,9 @@ def build_provider(
     api_key = config.resolve_api_key(env)
     match config.type:
         case "openai":
-            return OpenAIProvider(name, client, base_url, api_key, config.max_tokens_field)
+            return OpenAIProvider(
+                name, client, base_url, api_key, config.max_tokens_field, config.thought_signatures
+            )
         case "anthropic":
             return AnthropicProvider(name, client, base_url, api_key)
         case "ollama":

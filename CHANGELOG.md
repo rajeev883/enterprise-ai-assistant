@@ -19,6 +19,8 @@
   can kill the main provider mid-run. Results are in `loadtests/README.md`.
 - Groq as a provider, through the OpenAI adapter. With free Gemini and Groq keys,
   Gemini comes first for `smart` and Groq for `cheap`, and each backs up the other.
+- Tool calling in the gateway, for all providers and for streams. Aliases skip
+  models that can't use tools. Answers carry their cost in `x-gateway-cost-usd`.
 - CI that runs ruff, mypy and the tests.
 
 ### Fixed

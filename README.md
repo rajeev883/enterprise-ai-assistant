@@ -157,8 +157,8 @@ and rerun the `docker compose` command from the quick start. The example script
 still gets an answer and prints which model gave it.
 
 **Current limits.** Docker Compose publishes the gateway on `127.0.0.1` only,
-because it has no HTTPS yet. Tool calling, images and `response_format` get a 400
-instead of being ignored.
+because it has no HTTPS yet. Images, `response_format` and
+forcing a tool with `tool_choice` get a 400 instead of being ignored.
 
 The reasoning behind the design is in [docs/gateway-design.md](docs/gateway-design.md).
 
