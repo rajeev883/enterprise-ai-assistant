@@ -1,122 +1,22 @@
 """End to end over real sockets: OpenAI SDK -> gateway -> fake provider."""
 
-import asyncio
-import json
-import socket
-import threading
 import time
-from collections.abc import Iterator
-from contextlib import contextmanager
 
 import httpx
 import openai
 import pytest
-import uvicorn
-from fakeredis import FakeAsyncRedis
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, StreamingResponse
-
-from app.config import GatewayConfig
-from app.main import create_app
 
 MESSAGES = [{"role": "user", "content": "Hi"}]
 
 
-class FakeProvider:
-    """Speaks OpenAI's API. The requested model name picks the behaviour."""
-
-    def __init__(self) -> None:
-        self.app = FastAPI()
-        self.app.post("/chat/completions")(self.chat)
-        self.closed_early = threading.Event()
-
-    async def chat(self, request: Request):
-        body = await request.json()
-        match body["model"]:
-            case "down":
-                return JSONResponse({"error": {"message": "boom"}}, status_code=500)
-            case "bad-key":
-                return JSONResponse({"error": {"message": "no"}}, status_code=401)
-            case "rate-limited":
-                return JSONResponse(
-                    {"error": {"message": "slow down"}}, 429, headers={"retry-after": "7"}
-                )
-        if body.get("stream"):
-            return StreamingResponse(self.tokens(body["model"]), media_type="text/event-stream")
-        return {
-            "choices": [{"message": {"content": "Hello there"}, "finish_reason": "stop"}],
-            "usage": {"prompt_tokens": 3, "completion_tokens": 2},
-        }
-
-    async def tokens(self, model: str):
-        def event(delta, finish_reason=None):
-            choice = {"index": 0, "delta": delta, "finish_reason": finish_reason}
-            return f"data: {json.dumps({'choices': [choice]})}\n\n"
-
-        try:
-            yield event({"content": "Hello"})
-            if model == "breaks":
-                return
-            await asyncio.sleep(30 if model == "endless" else 0.5)
-        except asyncio.CancelledError:
-            self.closed_early.set()
-            raise
-        yield event({"content": " there"})
-        yield event({}, "stop")
-        usage = {"prompt_tokens": 3, "completion_tokens": 2}
-        yield f"data: {json.dumps({'choices': [], 'usage': usage})}\n\n"
-        yield "data: [DONE]\n\n"
-
-
-@contextmanager
-def serve(app: FastAPI) -> Iterator[str]:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
-        thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
-        thread.start()
-        deadline = time.monotonic() + 10
-        while not server.started:
-            assert thread.is_alive() and time.monotonic() < deadline, "server did not start"
-            time.sleep(0.01)
-        yield f"http://127.0.0.1:{sock.getsockname()[1]}"
-        server.should_exit = True
-        thread.join(timeout=10)
-
-
 @pytest.fixture(scope="module")
-def fake() -> FakeProvider:
-    return FakeProvider()
-
-
-@pytest.fixture(scope="module")
-def gateway_url(fake) -> Iterator[str]:
-    models = ["ok", "down", "bad-key", "rate-limited", "breaks", "endless"]
-    with serve(fake.app) as provider_url:
-        config = GatewayConfig.model_validate(
-            {
-                "routing": {"retry_base_seconds": 0, "breaker_failure_threshold": 1000},
-                "providers": {
-                    "fake": {"type": "openai", "base_url": provider_url, "api_key_env": "K"},
-                    "backup": {"type": "openai", "base_url": provider_url, "api_key_env": "K"},
-                },
-                "aliases": {m: [{"provider": "fake", "model": m}] for m in models}
-                | {
-                    f"{m}-then-ok": [
-                        {"provider": "fake", "model": m},
-                        {"provider": "backup", "model": "ok"},
-                    ]
-                    for m in ("down", "bad-key", "breaks")
-                },
-            }
-        )
-        with serve(create_app(config, {"K": "key"}, FakeAsyncRedis())) as url:
-            yield url
+def key(gateway) -> str:
+    return gateway.new_team()[1]
 
 
 @pytest.fixture
-def sdk(gateway_url) -> openai.OpenAI:
-    return openai.OpenAI(base_url=f"{gateway_url}/v1", api_key="unused", max_retries=0)
+def sdk(gateway, key) -> openai.OpenAI:
+    return gateway.sdk(key)
 
 
 def test_sdk_completion(sdk):
@@ -177,11 +77,11 @@ def test_mid_stream_failure_reaches_the_sdk_as_an_error(sdk):
     assert caught.value.code == "stream_interrupted"
 
 
-def test_provider_stream_is_closed_when_the_caller_disconnects(sdk, fake):
+def test_provider_stream_is_closed_when_the_caller_disconnects(sdk, gateway):
     stream = sdk.chat.completions.create(model="endless", messages=MESSAGES, stream=True)
     next(iter(stream))
     stream.close()
-    assert fake.closed_early.wait(timeout=5)
+    assert gateway.provider.closed_early.wait(timeout=5)
 
 
 @pytest.mark.parametrize(
@@ -193,17 +93,21 @@ def test_provider_stream_is_closed_when_the_caller_disconnects(sdk, fake):
         ({"messages": [{"role": "user", "content": [{"type": "image_url"}]}]}, "messages"),
     ],
 )
-def test_invalid_requests_get_an_openai_style_400(gateway_url, change, param):
+def test_invalid_requests_get_an_openai_style_400(gateway, key, change, param):
     body = {"model": "ok", "messages": MESSAGES} | change
-    response = httpx.post(f"{gateway_url}/v1/chat/completions", json=body)
+    response = httpx.post(
+        f"{gateway.url}/v1/chat/completions",
+        json=body,
+        headers={"Authorization": f"Bearer {key}"},
+    )
     assert response.status_code == 400
     error = response.json()["error"]
     assert error["type"] == "invalid_request_error"
     assert error["param"].startswith(param)
 
 
-def test_health(gateway_url):
-    response = httpx.get(f"{gateway_url}/health")
+def test_health(gateway):
+    response = httpx.get(f"{gateway.url}/health")
     assert response.json() == {"status": "ok", "configured_providers": ["fake", "backup"]}
 
 

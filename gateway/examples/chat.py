@@ -1,8 +1,11 @@
 """Stream one answer through the gateway with the official OpenAI SDK.
 
+Set GATEWAY_API_KEY to a team's key first, then run:
+
 python examples/chat.py "Why is the sky blue?" cheap
 """
 
+import os
 import sys
 
 from openai import APIError, OpenAI
@@ -10,8 +13,10 @@ from openai import APIError, OpenAI
 question = sys.argv[1] if len(sys.argv) > 1 else "Say hello in five words."
 alias = sys.argv[2] if len(sys.argv) > 2 else "cheap"
 
-# The gateway has no caller keys yet, but the SDK insists on a value.
-client = OpenAI(base_url="http://localhost:8000/v1", api_key="not-needed-yet", max_retries=0)
+api_key = os.environ.get("GATEWAY_API_KEY")
+if not api_key:
+    sys.exit("Set GATEWAY_API_KEY to a team's key. The README shows how to create one.")
+client = OpenAI(base_url="http://localhost:8000/v1", api_key=api_key, max_retries=0)
 
 try:
     stream = client.chat.completions.create(

@@ -37,7 +37,12 @@ services:
     environment:
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
       REDIS_URL: redis://redis:6379/0
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-assistant}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env first}
+      PGDATABASE: ${POSTGRES_DB:-assistant}
     depends_on:
+      postgres: {condition: service_healthy}
       redis: {condition: service_healthy}
     extra_hosts: ["host.docker.internal:host-gateway"]
     ports: ["127.0.0.1:8000:8000"]

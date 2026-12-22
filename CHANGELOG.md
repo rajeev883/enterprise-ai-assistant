@@ -12,4 +12,7 @@
 - Gateway requirements 7 to 9: retries with backoff and jitter, failover along an
   alias's chain, a circuit breaker per provider kept in Redis, and failover for
   streams only before the first token. Responses carry an `x-gateway-fallback` header.
+- Gateway requirements 4 to 6, 10 and 11: team API keys stored as hashes, monthly
+  budgets, per-team request and token rate limits, a usage log with cost and
+  latency, and admin endpoints. **The `/v1` endpoints now need a team's key.**
 - CI that runs ruff, mypy and the tests.

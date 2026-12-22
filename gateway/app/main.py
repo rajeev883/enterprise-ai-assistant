@@ -9,16 +9,22 @@ from collections.abc import AsyncGenerator, AsyncIterator, Mapping
 from contextlib import aclosing, asynccontextmanager
 from typing import Any
 
+import anyio
+import asyncpg
 import httpx
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 
+from app import admin
+from app.auth import AdminDisabled, InvalidAdminKey, InvalidApiKey, Team, require_team
 from app.breaker import CircuitBreaker
+from app.budgets import BudgetExceeded, UsageRecord, check_budget, estimate_input_tokens
 from app.config import GatewayConfig, load_config
+from app.db import Pool, migrate, open_pool, sync_prices
 from app.providers.base import (
     ProviderError,
     ProviderRejected,
@@ -26,6 +32,7 @@ from app.providers.base import (
     StreamEvent,
     TextDelta,
 )
+from app.ratelimit import RateLimited, RateLimiter
 from app.routing import (
     AllCircuitsOpen,
     AllProvidersFailed,
@@ -57,7 +64,15 @@ def create_app(
         redis_client = redis or _connect_redis(settings)
         breaker = CircuitBreaker(redis_client, gateway_config.routing)
         # One shared client keeps provider connections open between requests.
-        async with httpx.AsyncClient(timeout=httpx.Timeout(read_timeout, connect=5)) as client:
+        async with (
+            await open_pool(settings) as pool,
+            httpx.AsyncClient(timeout=httpx.Timeout(read_timeout, connect=5)) as client,
+        ):
+            await migrate(pool)
+            await sync_prices(pool, gateway_config)
+            app.state.pool = pool
+            app.state.limiter = RateLimiter(redis_client)
+            app.state.admin_key = settings.get("ADMIN_API_KEY", "").strip()
             app.state.router = Router(gateway_config, client, settings, breaker)
             app.state.started_at = int(time.time())
             logger.info("configured providers: %s", app.state.router.configured_providers)
@@ -66,16 +81,27 @@ def create_app(
 
     app = FastAPI(title="LLM gateway", lifespan=lifespan)
     app.add_api_route("/health", health, methods=["GET"])
-    app.add_api_route("/v1/models", list_models, methods=["GET"])
+    app.add_api_route(
+        "/v1/models", list_models, methods=["GET"], dependencies=[Depends(require_team)]
+    )
     app.add_api_route(
         "/v1/chat/completions", chat_completions, methods=["POST"], response_model=None
     )
+    app.include_router(admin.router)
     app.add_exception_handler(RequestValidationError, _on_invalid_request)
     app.add_exception_handler(UnknownAlias, _on_unknown_alias)
     app.add_exception_handler(NoProviderConfigured, _on_no_provider)
     app.add_exception_handler(AllCircuitsOpen, _on_all_circuits_open)
     app.add_exception_handler(AllProvidersFailed, _on_all_providers_failed)
     app.add_exception_handler(ProviderError, _on_provider_error)
+    app.add_exception_handler(InvalidApiKey, _on_invalid_api_key)
+    app.add_exception_handler(InvalidAdminKey, _on_invalid_admin_key)
+    app.add_exception_handler(AdminDisabled, _on_admin_disabled)
+    app.add_exception_handler(BudgetExceeded, _on_budget_exceeded)
+    app.add_exception_handler(RateLimited, _on_rate_limited)
+    app.add_exception_handler(HTTPException, _on_http_exception)
+    for error in (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError):
+        app.add_exception_handler(error, _on_database_down)
     return app
 
 
@@ -106,13 +132,26 @@ async def list_models(request: Request) -> dict[str, Any]:
     }
 
 
-async def chat_completions(body: ChatCompletionRequest, request: Request) -> Response:
-    router: Router = request.app.state.router
+async def chat_completions(body: ChatCompletionRequest, request: Request, caller: Team) -> Response:
+    state = request.app.state
+    router: Router = state.router
+    internal = body.to_internal()
+    estimate = estimate_input_tokens(internal)
+
+    router.chain(body.model)  # an unknown alias shouldn't use up the rate limit
+    await check_budget(state.pool, caller)
+    await state.limiter.take(caller.team_id, caller.rpm_limit, caller.tpm_limit, estimate)
+    record = UsageRecord(caller, body.model, estimate)
     completion_id = f"chatcmpl-{uuid.uuid4().hex}"
     created = int(time.time())
 
     if not body.stream:
-        route, result = await router.complete(body.model, body.to_internal())
+        try:
+            route, result = await router.complete(body.model, internal)
+            record.route, record.usage, record.status = route, result.usage, "ok"
+            record.output_chars = len(result.text)
+        finally:
+            await _finish(record, state.pool, state.limiter)
         return JSONResponse(
             {
                 "id": completion_id,
@@ -134,7 +173,12 @@ async def chat_completions(body: ChatCompletionRequest, request: Request) -> Res
 
     # This returns once the first token is in, so a failure before that point
     # fails over, or gives the caller a real error status instead of a 200.
-    route, events = await router.stream(body.model, body.to_internal())
+    try:
+        route, events = await router.stream(body.model, internal)
+    except BaseException:
+        await _finish(record, state.pool, state.limiter)
+        raise
+    record.route, record.first_token_at = route, time.monotonic()
     chunk_base = {
         "id": completion_id,
         "object": "chat.completion.chunk",
@@ -143,11 +187,47 @@ async def chat_completions(body: ChatCompletionRequest, request: Request) -> Res
     }
     include_usage = body.stream_options is not None and body.stream_options.include_usage
     return StreamingResponse(
-        _sse(events, chunk_base, include_usage),
+        _sse(_recorded(events, record, state.pool, state.limiter), chunk_base, include_usage),
         media_type="text/event-stream",
         # Stops nginx-style proxies from holding tokens back.
         headers=_route_headers(route) | {"cache-control": "no-cache", "x-accel-buffering": "no"},
     )
+
+
+async def _recorded(
+    events: AsyncGenerator[StreamEvent, None],
+    record: UsageRecord,
+    pool: Pool,
+    limiter: RateLimiter,
+) -> AsyncGenerator[StreamEvent, None]:
+    """Pass a stream through and save its usage however it ends."""
+    record.status = "cancelled"  # unless the stream gets further than this
+    try:
+        async with aclosing(events):
+            async for event in events:
+                if isinstance(event, TextDelta):
+                    record.output_chars += len(event.text)
+                else:
+                    record.usage, record.status = event.usage, "ok"
+                yield event
+    except ProviderError:
+        record.status = "interrupted"
+        raise
+    finally:
+        await _finish(record, pool, limiter)
+
+
+async def _finish(record: UsageRecord, pool: Pool, limiter: RateLimiter) -> None:
+    # Shielded, because a caller that disconnects cancels this request.
+    with anyio.CancelScope(shield=True):
+        await record.save(pool)
+        usage = record.billable_usage()
+        await limiter.settle(
+            record.caller.team_id,
+            record.caller.tpm_limit,
+            record.estimated_input_tokens,
+            usage.input_tokens + usage.output_tokens,
+        )
 
 
 def _route_headers(route: Route) -> dict[str, str]:
@@ -259,6 +339,59 @@ async def _on_provider_error(_: Request, exc: Exception) -> JSONResponse:
             code = "provider_misconfigured"
     return JSONResponse(
         error_body(exc.message, "provider_error", code), status_code=status, headers=headers
+    )
+
+
+async def _on_invalid_api_key(_: Request, exc: Exception) -> JSONResponse:
+    return JSONResponse(
+        error_body("Missing or invalid API key", "invalid_request_error", "invalid_api_key"),
+        status_code=401,
+        headers={"www-authenticate": "Bearer"},
+    )
+
+
+async def _on_invalid_admin_key(_: Request, exc: Exception) -> JSONResponse:
+    message = "Missing or invalid X-Admin-Key header"
+    return JSONResponse(
+        error_body(message, "invalid_request_error", "invalid_admin_key"), status_code=401
+    )
+
+
+async def _on_admin_disabled(_: Request, exc: Exception) -> JSONResponse:
+    message = "Admin endpoints are off. Set ADMIN_API_KEY in .env to turn them on."
+    return JSONResponse(
+        error_body(message, "invalid_request_error", "admin_disabled"), status_code=403
+    )
+
+
+async def _on_budget_exceeded(_: Request, exc: Exception) -> JSONResponse:
+    return JSONResponse(
+        error_body(str(exc), "insufficient_quota", "budget_exceeded"), status_code=402
+    )
+
+
+async def _on_rate_limited(_: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, RateLimited)
+    return JSONResponse(
+        error_body(str(exc), "rate_limit_error", "rate_limit_exceeded"),
+        status_code=429,
+        headers={"retry-after": str(exc.retry_after_seconds)},
+    )
+
+
+async def _on_http_exception(_: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, HTTPException)
+    return JSONResponse(
+        error_body(str(exc.detail), "invalid_request_error"), status_code=exc.status_code
+    )
+
+
+async def _on_database_down(_: Request, exc: Exception) -> JSONResponse:
+    # Without the database nobody can be authenticated or billed, so refuse.
+    logger.error("database error: %s: %s", type(exc).__name__, exc)
+    return JSONResponse(
+        error_body("The gateway's database is unavailable", "api_error", "database_unavailable"),
+        status_code=503,
     )
 
 

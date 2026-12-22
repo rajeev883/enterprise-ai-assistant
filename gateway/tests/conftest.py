@@ -1,10 +1,11 @@
 import os
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterator
 
 import httpx
 import pytest
 import pytest_asyncio
 from fakeredis import FakeAsyncRedis
+from harness import Gateway, running_gateway
 from redis.asyncio import Redis
 
 from app.providers.base import CompletionRequest, Message
@@ -38,7 +39,14 @@ async def redis() -> AsyncIterator[Redis]:
     """
     url = os.environ.get("TEST_REDIS_URL")
     client = Redis.from_url(url) if url else FakeAsyncRedis()
-    for key in await client.keys("breaker:*"):
+    for key in await client.keys("*"):
         await client.delete(key)
     yield client
     await client.aclose()
+
+
+@pytest.fixture(scope="session")
+def gateway() -> Iterator[Gateway]:
+    """One gateway shared by all end-to-end tests. Each test makes its own teams."""
+    with running_gateway() as running:
+        yield running

@@ -2,6 +2,7 @@
 
 import os
 from collections.abc import Mapping
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Any, Literal, Self
 
@@ -50,10 +51,16 @@ class RoutingConfig(_Strict):
     breaker_cooldown_seconds: Annotated[float, Field(gt=0)] = 30
 
 
+class Price(_Strict):
+    input: Annotated[Decimal, Field(ge=0)]
+    output: Annotated[Decimal, Field(ge=0)]
+
+
 class GatewayConfig(_Strict):
     routing: RoutingConfig = RoutingConfig()
     providers: dict[str, ProviderConfig]
     aliases: dict[str, list[Target]]
+    prices_per_1m_usd: dict[str, dict[str, Price]] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _check_chains(self) -> Self:
@@ -63,6 +70,9 @@ class GatewayConfig(_Strict):
             for target in chain:
                 if target.provider not in self.providers:
                     raise ValueError(f"alias '{alias}' uses unknown provider '{target.provider}'")
+                # Without a price, a team could spend on this model for free.
+                if target.model not in self.prices_per_1m_usd.get(target.provider, {}):
+                    raise ValueError(f"no price for {target.provider} model '{target.model}'")
         return self
 
 

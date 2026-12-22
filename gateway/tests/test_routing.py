@@ -26,6 +26,7 @@ from app.routing import (
 OK = {"choices": [{"message": {"content": "hi"}, "finish_reason": "stop"}]}
 REQUEST = CompletionRequest([Message("user", "Hi")], temperature=0.5)
 COOLDOWN = 0.1
+FREE = {"input": 0, "output": 0}
 
 
 class Harness:
@@ -44,6 +45,7 @@ class Harness:
                 },
                 "providers": {n: {"type": "openai", "base_url": f"http://{n}"} for n in self.calls},
                 "aliases": {"smart": [{"provider": n, "model": "m"} for n in self.calls]},
+                "prices_per_1m_usd": {n: {"m": FREE} for n in self.calls},
             }
         )
         client = httpx.AsyncClient(transport=httpx.MockTransport(self._answer))
@@ -184,6 +186,7 @@ async def test_no_configured_provider(redis):
         {
             "providers": {"openai": {"type": "openai", "base_url": "http://x", "api_key_env": "K"}},
             "aliases": {"smart": [{"provider": "openai", "model": "m"}]},
+            "prices_per_1m_usd": {"openai": {"m": FREE}},
         }
     )
     router = Router(config, httpx.AsyncClient(), {}, CircuitBreaker(redis, config.routing))
