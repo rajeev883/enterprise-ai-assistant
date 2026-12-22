@@ -18,7 +18,7 @@ own retrying. In production the SDKs would save work tracking API changes.
 
 Callers ask for `smart` or `cheap`. Changing model or provider is then a config
 edit, not a change to every application. Each alias is an ordered chain, so the
-same config will drive failover.
+same config drives failover.
 
 Models differ in what they accept. Some reject `temperature`, for example. The
 gateway drops such a setting and names it in the `x-gateway-dropped-params`
@@ -33,7 +33,7 @@ looking answer that never calls the tool, which is much harder to debug.
 
 An HTTP status can't change once it is sent. The gateway waits for the first
 token before answering, so a provider that is down gives the caller a real 502.
-It also leaves room to fail over before anything has been sent.
+It can also fail over, because nothing has been sent yet.
 
 After the first token, a failure is sent as an error event inside the stream.
 Switching provider at that point would join two different answers together.
@@ -43,6 +43,9 @@ Switching provider at that point would join two different answers together.
 If a provider refuses the gateway's key, the caller sees a 502, not a 401. A 401
 would tell callers their own key is wrong. The provider's message is withheld in
 that case because it can include part of the key.
+
+If one provider was tried, the caller gets the matching status below. If several
+failed, it gets a 502 `all_providers_failed` that lists each reason.
 
 | Provider failure | Gateway response |
 |---|---|
@@ -56,3 +59,41 @@ that case because it can include part of the key.
 
 If a caller goes away mid-stream, the gateway closes its connection to the
 provider, so it stops waiting on tokens nobody will read.
+
+## Which failures are retried, and which move on
+
+Timeouts, connection errors and 5xx often pass, so they are retried on the same
+provider before moving on. The spec says never to retry a 4xx, and the gateway
+doesn't. It does separate two kinds:
+
+- **400, 413, 422:** the caller's request is wrong. Every provider would refuse
+  it, so the error goes straight back.
+- **401, 403, 404, 429 and the rest:** the gateway's key, model name or quota is
+  the problem, with this provider only. The next provider can still answer.
+
+The delay before a retry is random between zero and a limit that doubles each
+time ("full jitter"). Without the randomness, all the callers that failed
+together would retry together and hit a recovering provider at once.
+
+The trade-off is waiting time. In the worst case a request waits for a full
+timeout on every attempt. A production system would also set one deadline for the
+whole request.
+
+## Circuit breaker
+
+Retries alone make an outage slower, because every request first waits for the
+dead provider. After 5 failures in a row the provider is skipped for 30 seconds.
+Then one probe request is let through: success closes the circuit, failure
+starts another 30 seconds.
+
+- **Why Redis:** all gateway instances share what one of them learns.
+- **Why Lua scripts:** Redis runs each script atomically. Otherwise two instances
+  could both see that the cool-down has ended and both send the probe.
+- **Why Redis's clock:** gateway machines with different clocks still agree on
+  when the cool-down ends.
+- **If Redis is down,** calls go through as if every circuit were closed. The
+  breaker makes failures cheaper, so losing it shouldn't cause one.
+
+Counting consecutive failures is simple but misses a provider that fails half
+the time, because each success resets the count. A production system would
+usually track the error rate over a sliding window.

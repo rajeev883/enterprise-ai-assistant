@@ -3,7 +3,7 @@
 import os
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -43,7 +43,15 @@ class Target(_Strict):
     extra_body: dict[str, Any] = Field(default_factory=dict)
 
 
+class RoutingConfig(_Strict):
+    max_attempts: Annotated[int, Field(ge=1)] = 2
+    retry_base_seconds: Annotated[float, Field(ge=0)] = 0.5
+    breaker_failure_threshold: Annotated[int, Field(ge=1)] = 5
+    breaker_cooldown_seconds: Annotated[float, Field(gt=0)] = 30
+
+
 class GatewayConfig(_Strict):
+    routing: RoutingConfig = RoutingConfig()
     providers: dict[str, ProviderConfig]
     aliases: dict[str, list[Target]]
 

@@ -7,13 +7,17 @@ import time
 import uuid
 from collections.abc import AsyncGenerator, AsyncIterator, Mapping
 from contextlib import aclosing, asynccontextmanager
-from typing import Any, cast
+from typing import Any
 
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from redis.asyncio import Redis
+from redis.asyncio.retry import Retry
+from redis.backoff import NoBackoff
 
+from app.breaker import CircuitBreaker
 from app.config import GatewayConfig, load_config
 from app.providers.base import (
     ProviderError,
@@ -22,16 +26,25 @@ from app.providers.base import (
     StreamEvent,
     TextDelta,
 )
-from app.routing import NoProviderConfigured, Router, UnknownAlias
+from app.routing import (
+    AllCircuitsOpen,
+    AllProvidersFailed,
+    NoProviderConfigured,
+    Route,
+    Router,
+    UnknownAlias,
+)
 from app.schemas import ChatCompletionRequest, error_body, usage_body
 
 logger = logging.getLogger("gateway")
 
 
 def create_app(
-    config: GatewayConfig | None = None, env: Mapping[str, str] | None = None
+    config: GatewayConfig | None = None,
+    env: Mapping[str, str] | None = None,
+    redis: Redis | None = None,
 ) -> FastAPI:
-    """Tests pass their own config and environment; production uses the defaults."""
+    """Tests pass their own config, environment and Redis; production uses the defaults."""
     settings = os.environ if env is None else env
 
     @asynccontextmanager
@@ -40,12 +53,16 @@ def create_app(
         # httpx logs every request URL at INFO, which is noise here.
         logging.getLogger("httpx").setLevel(logging.WARNING)
         read_timeout = float(settings.get("PROVIDER_TIMEOUT_SECONDS") or 120)
+        gateway_config = config or load_config()
+        redis_client = redis or _connect_redis(settings)
+        breaker = CircuitBreaker(redis_client, gateway_config.routing)
         # One shared client keeps provider connections open between requests.
         async with httpx.AsyncClient(timeout=httpx.Timeout(read_timeout, connect=5)) as client:
-            app.state.router = Router(config or load_config(), client, settings)
+            app.state.router = Router(gateway_config, client, settings, breaker)
             app.state.started_at = int(time.time())
             logger.info("configured providers: %s", app.state.router.configured_providers)
             yield
+        await redis_client.aclose()
 
     app = FastAPI(title="LLM gateway", lifespan=lifespan)
     app.add_api_route("/health", health, methods=["GET"])
@@ -56,8 +73,21 @@ def create_app(
     app.add_exception_handler(RequestValidationError, _on_invalid_request)
     app.add_exception_handler(UnknownAlias, _on_unknown_alias)
     app.add_exception_handler(NoProviderConfigured, _on_no_provider)
+    app.add_exception_handler(AllCircuitsOpen, _on_all_circuits_open)
+    app.add_exception_handler(AllProvidersFailed, _on_all_providers_failed)
     app.add_exception_handler(ProviderError, _on_provider_error)
     return app
+
+
+def _connect_redis(settings: Mapping[str, str]) -> Redis:
+    # Short timeouts and no retries: if Redis is down, requests should carry on
+    # without it instead of waiting for it.
+    return Redis.from_url(
+        settings.get("REDIS_URL") or "redis://localhost:6379/0",
+        socket_connect_timeout=0.5,
+        socket_timeout=0.5,
+        retry=Retry(NoBackoff(), 0),
+    )
 
 
 async def health(request: Request) -> dict[str, Any]:
@@ -77,25 +107,18 @@ async def list_models(request: Request) -> dict[str, Any]:
 
 
 async def chat_completions(body: ChatCompletionRequest, request: Request) -> Response:
-    route = request.app.state.router.resolve(body.model)
-    internal, dropped = route.prepare(body.to_internal())
-    provider, model = route.provider, route.target.model
-    logger.info("alias=%s provider=%s stream=%s", body.model, provider.name, bool(body.stream))
-
-    headers = {"x-gateway-provider": provider.name}
-    if dropped:
-        headers["x-gateway-dropped-params"] = ",".join(dropped)
+    router: Router = request.app.state.router
     completion_id = f"chatcmpl-{uuid.uuid4().hex}"
     created = int(time.time())
 
     if not body.stream:
-        result = await provider.complete(model, internal)
+        route, result = await router.complete(body.model, body.to_internal())
         return JSONResponse(
             {
                 "id": completion_id,
                 "object": "chat.completion",
                 "created": created,
-                "model": model,
+                "model": route.target.model,
                 "choices": [
                     {
                         "index": 0,
@@ -106,31 +129,38 @@ async def chat_completions(body: ChatCompletionRequest, request: Request) -> Res
                 ],
                 "usage": usage_body(result.usage),
             },
-            headers=headers,
+            headers=_route_headers(route),
         )
 
-    # The adapters' stream() methods are async generators, which can be closed.
-    events = cast(AsyncGenerator[StreamEvent, None], provider.stream(model, internal))
-    # Wait for the first event before sending the 200. A provider that fails
-    # before its first token then still gives the caller a real error status.
-    first = await anext(events)
+    # This returns once the first token is in, so a failure before that point
+    # fails over, or gives the caller a real error status instead of a 200.
+    route, events = await router.stream(body.model, body.to_internal())
     chunk_base = {
         "id": completion_id,
         "object": "chat.completion.chunk",
         "created": created,
-        "model": model,
+        "model": route.target.model,
     }
     include_usage = body.stream_options is not None and body.stream_options.include_usage
     return StreamingResponse(
-        _sse(first, events, chunk_base, include_usage),
+        _sse(events, chunk_base, include_usage),
         media_type="text/event-stream",
         # Stops nginx-style proxies from holding tokens back.
-        headers=headers | {"cache-control": "no-cache", "x-accel-buffering": "no"},
+        headers=_route_headers(route) | {"cache-control": "no-cache", "x-accel-buffering": "no"},
     )
 
 
+def _route_headers(route: Route) -> dict[str, str]:
+    headers = {
+        "x-gateway-provider": route.provider.name,
+        "x-gateway-fallback": "true" if route.is_fallback else "false",
+    }
+    if route.dropped_params:
+        headers["x-gateway-dropped-params"] = ",".join(route.dropped_params)
+    return headers
+
+
 async def _sse(
-    first: StreamEvent,
     events: AsyncGenerator[StreamEvent, None],
     chunk_base: dict[str, Any],
     include_usage: bool,
@@ -139,17 +169,12 @@ async def _sse(
         choice = {"index": 0, "delta": delta, "finish_reason": finish_reason}
         return _data(chunk_base | {"choices": [choice]})
 
-    async def all_events() -> AsyncIterator[StreamEvent]:
-        yield first
-        async for event in events:
-            yield event
-
     # aclosing() closes the provider connection if the caller disconnects, so
     # we stop paying for tokens nobody will read.
     async with aclosing(events):
         yield chunk({"role": "assistant", "content": ""})
         try:
-            async for event in all_events():
+            async for event in events:
                 if isinstance(event, TextDelta):
                     yield chunk({"content": event.text})
                 else:
@@ -203,9 +228,19 @@ async def _on_no_provider(_: Request, exc: Exception) -> JSONResponse:
     )
 
 
+async def _on_all_circuits_open(_: Request, exc: Exception) -> JSONResponse:
+    message = f"Every provider for '{exc}' is failing. Try again shortly."
+    return JSONResponse(error_body(message, "provider_error", "all_circuits_open"), status_code=503)
+
+
+async def _on_all_providers_failed(_: Request, exc: Exception) -> JSONResponse:
+    return JSONResponse(
+        error_body(str(exc), "provider_error", "all_providers_failed"), status_code=502
+    )
+
+
 async def _on_provider_error(_: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, ProviderError)
-    logger.warning("provider failure: %s", exc.message)
     status, code, headers = 502, "provider_unavailable", {}
     if isinstance(exc, ProviderTimeout):
         status, code = 504, "provider_timeout"

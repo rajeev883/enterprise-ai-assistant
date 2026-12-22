@@ -1,17 +1,42 @@
-"""Turns an alias into the provider call to make.
+"""Picks a provider for each request, retries failures and fails over.
 
-For now this picks the first target whose provider is configured. Retries,
-failover and the circuit breaker (requirements 7 to 9) will be added here.
+For each target in the alias's chain:
+  - skip it if its circuit is open
+  - on a timeout, connection error or 5xx, retry with backoff, then move on
+  - on a 4xx, never retry. If the caller's request is at fault, stop, because
+    every provider would refuse it. Otherwise (bad key, unknown model, rate
+    limit) the problem is ours with this provider, so move on to the next one.
 """
 
-from collections.abc import Mapping
+import asyncio
+import logging
+import random
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
+from contextlib import aclosing
 from dataclasses import dataclass, replace
+from functools import partial
+from typing import TypeVar, cast
 
 import httpx
 
+from app.breaker import CircuitBreaker
 from app.config import GatewayConfig, Target
 from app.providers import build_provider
-from app.providers.base import CompletionRequest, Provider
+from app.providers.base import (
+    CompletionRequest,
+    CompletionResult,
+    Provider,
+    ProviderError,
+    ProviderRejected,
+    StreamEvent,
+)
+
+logger = logging.getLogger("gateway")
+
+T = TypeVar("T")
+
+# Provider statuses that mean the caller's request itself is wrong.
+CALLER_ERRORS = frozenset({400, 413, 422})
 
 
 class UnknownAlias(Exception):
@@ -22,25 +47,37 @@ class NoProviderConfigured(Exception):
     pass
 
 
+class AllCircuitsOpen(Exception):
+    pass
+
+
+class AllProvidersFailed(Exception):
+    def __init__(self, errors: list[ProviderError]) -> None:
+        super().__init__("All providers failed. " + "; ".join(e.message for e in errors))
+        self.errors = errors
+
+
 @dataclass(frozen=True, slots=True)
 class Route:
+    """The provider and model that served a request."""
+
     provider: Provider
     target: Target
-
-    def prepare(self, request: CompletionRequest) -> tuple[CompletionRequest, list[str]]:
-        """Fit the request to this target. Also returns the names of dropped settings."""
-        dropped: list[str] = []
-        if not (self.provider.supports_sampling and self.target.supports_sampling):
-            dropped = [n for n in ("temperature", "top_p") if getattr(request, n) is not None]
-            request = replace(request, temperature=None, top_p=None)
-        return replace(request, extra_body=self.target.extra_body), dropped
+    is_fallback: bool = False
+    dropped_params: tuple[str, ...] = ()
 
 
 class Router:
     def __init__(
-        self, config: GatewayConfig, client: httpx.AsyncClient, env: Mapping[str, str]
+        self,
+        config: GatewayConfig,
+        client: httpx.AsyncClient,
+        env: Mapping[str, str],
+        breaker: CircuitBreaker,
     ) -> None:
         self._aliases = config.aliases
+        self._routing = config.routing
+        self._breaker = breaker
         self._providers = {
             name: build_provider(name, provider, client, env)
             for name, provider in config.providers.items()
@@ -55,11 +92,125 @@ class Router:
     def configured_providers(self) -> list[str]:
         return list(self._providers)
 
-    def resolve(self, alias: str) -> Route:
-        chain = self._aliases.get(alias)
-        if chain is None:
+    def chain(self, alias: str) -> list[Route]:
+        """The alias's targets, in order, without the unconfigured providers."""
+        targets = self._aliases.get(alias)
+        if targets is None:
             raise UnknownAlias(alias)
-        for target in chain:
-            if provider := self._providers.get(target.provider):
-                return Route(provider, target)
-        raise NoProviderConfigured(alias)
+        routes = [Route(self._providers[t.provider], t) for t in targets if self._has(t)]
+        if not routes:
+            raise NoProviderConfigured(alias)
+        return [replace(route, is_fallback=i > 0) for i, route in enumerate(routes)]
+
+    async def complete(
+        self, alias: str, request: CompletionRequest
+    ) -> tuple[Route, CompletionResult]:
+        async def call(route: Route, prepared: CompletionRequest) -> CompletionResult:
+            return await route.provider.complete(route.target.model, prepared)
+
+        route, result = await self._first_success(alias, request, call)
+        await self._breaker.record_success(route.provider.name)
+        return route, result
+
+    async def stream(
+        self, alias: str, request: CompletionRequest
+    ) -> tuple[Route, AsyncGenerator[StreamEvent, None]]:
+        """Fail over until a provider sends its first event, then stay with it.
+
+        A failure after that is raised from the returned generator. Switching
+        provider at that point would join two different answers together.
+        """
+        events: AsyncGenerator[StreamEvent, None]
+
+        async def call(route: Route, prepared: CompletionRequest) -> StreamEvent:
+            nonlocal events
+            # The adapters' stream() methods are async generators, which can be closed.
+            events = cast(
+                AsyncGenerator[StreamEvent, None],
+                route.provider.stream(route.target.model, prepared),
+            )
+            return await anext(events)
+
+        route, first = await self._first_success(alias, request, call)
+        return route, self._rest_of_stream(route.provider.name, first, events)
+
+    async def _rest_of_stream(
+        self, provider: str, first: StreamEvent, events: AsyncGenerator[StreamEvent, None]
+    ) -> AsyncGenerator[StreamEvent, None]:
+        # aclosing() ends the provider call if the caller disconnects.
+        async with aclosing(events):
+            try:
+                yield first
+                async for event in events:
+                    yield event
+            except ProviderError:
+                await self._breaker.record_failure(provider)
+                raise
+        await self._breaker.record_success(provider)
+
+    async def _first_success(
+        self,
+        alias: str,
+        request: CompletionRequest,
+        call: Callable[[Route, CompletionRequest], Awaitable[T]],
+    ) -> tuple[Route, T]:
+        errors: list[ProviderError] = []
+        for route in self.chain(alias):
+            name = route.provider.name
+            if not await self._breaker.allow(name):
+                logger.info("skipped: alias=%s provider=%s circuit is open", alias, name)
+                continue
+            route, prepared = _fit_to_target(route, request)
+            try:
+                result = await self._with_retries(name, partial(call, route, prepared))
+            except ProviderRejected as exc:
+                if exc.status in CALLER_ERRORS:
+                    raise
+                errors.append(exc)
+            except ProviderError as exc:
+                errors.append(exc)
+            else:
+                logger.info(
+                    "served: alias=%s provider=%s fallback=%s", alias, name, route.is_fallback
+                )
+                return route, result
+        if not errors:
+            raise AllCircuitsOpen(alias)
+        # One failure keeps its own status, such as 429 with Retry-After.
+        raise errors[0] if len(errors) == 1 else AllProvidersFailed(errors)
+
+    async def _with_retries(self, provider: str, call: Callable[[], Awaitable[T]]) -> T:
+        attempt = 1
+        while True:
+            try:
+                return await call()
+            except ProviderRejected as exc:
+                logger.warning("rejected: %s", exc.message)
+                # The provider answered, so as far as the breaker goes it is up.
+                await self._breaker.record_success(provider)
+                raise
+            except ProviderError as exc:
+                logger.warning("attempt %d failed: %s", attempt, exc.message)
+                circuit_open = await self._breaker.record_failure(provider)
+                if circuit_open or attempt >= self._routing.max_attempts:
+                    raise
+            # Full jitter: clients that failed together don't all retry together.
+            await asyncio.sleep(
+                random.uniform(0, self._routing.retry_base_seconds * 2 ** (attempt - 1))
+            )
+            attempt += 1
+
+    def _has(self, target: Target) -> bool:
+        return target.provider in self._providers
+
+
+def _fit_to_target(route: Route, request: CompletionRequest) -> tuple[Route, CompletionRequest]:
+    """Add the target's extra fields and drop settings its model would refuse."""
+    dropped: tuple[str, ...] = ()
+    if not (route.provider.supports_sampling and route.target.supports_sampling):
+        dropped = tuple(n for n in ("temperature", "top_p") if getattr(request, n) is not None)
+        request = replace(request, temperature=None, top_p=None)
+    return (
+        replace(route, dropped_params=dropped),
+        replace(request, extra_body=route.target.extra_body),
+    )
