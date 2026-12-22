@@ -33,6 +33,10 @@ from app.tools.writing import DRAFT_EMAIL, POLICY_CHECK, STYLE_LOOKUP
 logger = logging.getLogger("agents")
 
 MAX_REJECTIONS = 2  # then a person decides about the draft
+# After this many, the supervisor isn't offered the choice any more. Small models
+# otherwise keep asking what was already answered until the run hits its limit.
+MAX_QUESTIONS = 1
+MAX_RESEARCH = 3
 
 
 class State(TypedDict, total=False):
@@ -157,7 +161,7 @@ async def supervisor(state: State, runtime: Runtime[Context]) -> State:
         "supervisor",
         prompts.SUPERVISOR,
         _situation(run, state),
-        CHOICES,
+        _choices(state),
         ends_with=frozenset(_NEXT),
     )
     # A model may also just answer, without calling finish.
@@ -360,6 +364,15 @@ async def remember(state: State, runtime: Runtime[Context]) -> State:
 
 
 # --- helpers ---
+
+
+def _choices(state: State) -> list[Tool[Any]]:
+    used_up = set()
+    if len(state.get("guidance", [])) >= MAX_QUESTIONS:
+        used_up.add("ask_human")
+    if len(state.get("findings", [])) >= MAX_RESEARCH:
+        used_up.add("research")
+    return [tool for tool in CHOICES if tool.name not in used_up]
 
 
 def _situation(run: Run, state: State) -> str:

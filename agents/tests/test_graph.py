@@ -151,6 +151,15 @@ async def test_the_employee_can_be_asked(search):
     assert "Which hotel? The Ritz" in session.model.asked[1][-1]["content"]
 
 
+async def test_the_employee_is_asked_only_once(search):
+    ask = calls(("ask_human", {"question": "Which hotel?"}))
+    session = Session(search, ask, ask, FINISH, NOTHING)
+    await session.go()
+    await session.decide("approved")
+    assert await session.pending() is None
+    assert "no tool 'ask_human'" in session.model.asked[2][-1]["content"]
+
+
 async def test_a_preference_is_used_in_the_next_run(search):
     first = Session(search, *UNTIL_APPROVAL, *AFTER_APPROVAL)
     await first.go()

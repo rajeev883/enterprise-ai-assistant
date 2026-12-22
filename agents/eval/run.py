@@ -37,6 +37,7 @@ from eval.checks import failures, new_office
 HERE = Path(__file__).parent
 SYSTEMS = ("multi", "single")
 RESULTS = "results.jsonl"
+I_DONT_KNOW = "I don't know. Go on with what you have found."
 
 
 class ApprovedRun(Run):
@@ -81,7 +82,7 @@ async def team_of_agents(run: Run, team: Team) -> dict[str, Any]:
             output: dict[str, Any] = state.values["output"]
             return output
         pending = state.interrupts[0].value
-        note = "Decide yourself." if pending["action"] == "ask_human" else ""
+        note = I_DONT_KNOW if pending["action"] == "ask_human" else ""
         decision = {"status": "approved", "args": pending["args"], "note": note}
         work = Command(resume=decision | {"approval_id": "eval", "by": "eval"})
 
@@ -131,6 +132,12 @@ async def run_task(
         "seconds": round(time.monotonic() - started, 1),
         "answer": output["answer"],
         "emails": office.sent,
+        # What each agent did, to see why a task failed.
+        "trail": [
+            [step.agent, step.payload["tool"], step.payload.get("arguments", "approved")]
+            for step in counted
+            if step.type == "tool"
+        ],
     }
 
 
