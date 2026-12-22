@@ -7,7 +7,7 @@ an agent system that asks a human before doing anything risky.
 | Layer | Status |
 |---|---|
 | [LLM gateway](gateway/) | Working: OpenAI-compatible endpoint, three provider adapters, streaming, model aliases, failover, circuit breaker, team keys, budgets, rate limits, usage logs and a dashboard |
-| [RAG service](rag/) | Not started |
+| [RAG service](rag/) | Working: Markdown, HTML and PDF ingestion, hybrid search with reranking, answers with checked citations, and an eval |
 | [Agent service](agents/) | Not started |
 | [UI](ui/) | Not started |
 
@@ -24,6 +24,19 @@ providers were mocks that answer in 200 ms. Total latency was 208 ms at p50,
 to run it yourself](loadtests/README.md).
 
 ![Dashboard while the main provider is killed: traffic moves to the backup](docs/images/gateway-dashboard.png)
+
+## RAG results
+
+How often the right passage is in the top 5, on 42 questions about 189 documents:
+
+| Search | Recall@5 | MRR@10 |
+|---|---|---|
+| Dense only | 0.690 | 0.499 |
+| BM25 only | 0.548 | 0.382 |
+| Hybrid | 0.762 | 0.481 |
+| **Hybrid + rerank** | **0.810** | **0.662** |
+
+[Method, chunking comparison and what it still misses](docs/rag-eval.md).
 
 ## Quick start
 
@@ -73,6 +86,21 @@ pip install openai
 python gateway/examples/chat.py "Explain what an LLM gateway does" cheap
 ```
 
+### Ask your documents
+
+Put the same key in `.env` as `GATEWAY_API_KEY`, then start the RAG service and
+index the example documents:
+
+```
+docker compose --profile rag up -d --build --wait
+docker compose exec rag python -m eval.fetch_corpus
+```
+
+Ask questions at <http://localhost:8001/docs> with `POST /ask`.
+[More about the RAG service](rag/README.md).
+
+### After a change
+
 After changing `.env`, run the `docker compose` command again. After changing
 `gateway/config/models.yaml`, run `docker compose restart gateway`.
 
@@ -100,7 +128,7 @@ more memory. [More about it](observability/README.md).
 ### Stopping
 
 ```
-docker compose --profile gateway --profile ollama --profile observability down
+docker compose --profile gateway --profile rag --profile ollama --profile observability down
 ```
 
 Your data stays in Docker volumes. Adding `-v` deletes it.

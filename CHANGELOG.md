@@ -20,6 +20,11 @@
 - Groq as a provider, through the OpenAI adapter. With free Gemini and Groq keys,
   Gemini comes first for `smart` and Groq for `cheap`, and each backs up the other.
 - CI that runs ruff, mypy and the tests.
+- RAG service (spec Section 5): `POST /ingest`, `POST /ask` and `GET /sources/{id}`.
+  It reads Markdown, HTML and PDF, searches with ChromaDB and BM25, reranks, and
+  removes answer sentences that their cited passage doesn't support.
+- RAG eval: 50 questions on 189 public GitLab handbook documents, with results in
+  `docs/rag-eval.md`. The answer eval can stop at a rate limit and carry on later.
 
 ### Fixed
 

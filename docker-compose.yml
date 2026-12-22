@@ -3,6 +3,7 @@
 #   docker compose --profile gateway up -d --build            ... + gateway
 #   docker compose --profile gateway --profile ollama up -d   ... + local model
 #   docker compose --profile gateway --profile observability up -d   ... + dashboard
+#   docker compose --profile rag up -d --build                gateway + document search
 # Ports bind to 127.0.0.1 so nothing is reachable from the network.
 services:
   postgres:
@@ -32,7 +33,7 @@ services:
     mem_limit: 128m
 
   gateway:
-    profiles: ["gateway"]
+    profiles: ["gateway", "rag"]
     build: ./gateway
     env_file: .env
     environment:
@@ -50,9 +51,50 @@ services:
     volumes: ["./gateway/config:/srv/config:ro"]
     mem_limit: 256m
 
+  chroma:
+    profiles: ["rag"]
+    image: chromadb/chroma:1.5.9
+    environment:
+      ANONYMIZED_TELEMETRY: "FALSE"
+    volumes: ["chroma_data:/data"]
+    healthcheck:
+      # The image has no curl or Python, so this opens the port with bash.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8000"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 512m
+
+  rag:
+    profiles: ["rag"]
+    build: ./rag
+    environment:
+      GATEWAY_URL: http://gateway:8000/v1
+      GATEWAY_API_KEY: ${GATEWAY_API_KEY:-}
+      ANSWER_MODEL: ${ANSWER_MODEL:-smart}
+      VERIFY_MODEL: ${VERIFY_MODEL:-cheap}
+      RERANKER_MODEL: ${RERANKER_MODEL:-}
+      CHROMA_HOST: chroma
+      INDEX_DIR: /srv/data
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-assistant}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env first}
+      PGDATABASE: ${POSTGRES_DB:-assistant}
+    depends_on:
+      postgres: {condition: service_healthy}
+      chroma: {condition: service_healthy}
+      gateway: {condition: service_healthy}
+    ports: ["127.0.0.1:8001:8001"]
+    volumes: ["rag_data:/srv/data"]
+    mem_limit: 2g
+
   ollama:
     profiles: ["ollama"]
     image: ollama/ollama
+    environment:
+      # The default of 4096 tokens cuts off the RAG service's longer prompts.
+      OLLAMA_CONTEXT_LENGTH: "8192"
     ports: ["127.0.0.1:11434:11434"]
     volumes: ["ollama_data:/root/.ollama"]
     mem_limit: 3g
@@ -85,5 +127,7 @@ volumes:
   postgres_data:
   redis_data:
   ollama_data:
+  chroma_data:
+  rag_data:
   prometheus_data:
   grafana_data:
