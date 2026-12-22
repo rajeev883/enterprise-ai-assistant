@@ -97,3 +97,55 @@ starts another 30 seconds.
 Counting consecutive failures is simple but misses a provider that fails half
 the time, because each success resets the count. A production system would
 usually track the error rate over a sliding window.
+
+## API keys are stored as SHA-256 hashes
+
+A leaked database then doesn't leak working keys. Passwords need a slow hash such
+as bcrypt because people choose guessable ones. These keys are 256 random bits,
+so guessing is hopeless and a fast hash keeps each request cheap.
+
+The key is looked up in Postgres on every request, so revoking one works at once.
+At higher traffic the lookup would be cached for a few seconds, trading a short
+delay in revocation for fewer queries.
+
+## Budgets are checked before, and charged after
+
+The cost isn't known until the answer ends, so the check compares what has been
+spent so far with the budget. Requests already running can take a team slightly
+over. A strict limit would reserve the maximum possible cost up front, and would
+refuse many requests that would have fitted.
+
+Spend is summed from the usage log each time, so there is one source of truth
+and nothing to drift apart. An index covers the query. With millions of rows a
+month, a running total per team would replace it.
+
+If an answer is cut short, the provider still bills for it but sends no token
+count. The gateway estimates one, at four characters per token. Otherwise a
+caller could dodge its budget by disconnecting just before the end.
+
+## Token bucket, not a fixed window
+
+A fixed window of 60 requests per minute allows 120 in two seconds, half on each
+side of the minute mark. A bucket refills continuously, so it allows a burst up
+to its size and then holds the average rate.
+
+- **Atomic across instances:** reading the level and taking from it happen in one
+  Lua script in Redis. Done as two steps, two instances could both read "1 left"
+  and both go ahead.
+- **Tokens per minute:** the count isn't known up front, so the prompt's estimate
+  is taken first and corrected afterwards. The bucket may go below zero, and the
+  team then waits until it has refilled.
+
+## What happens when a datastore is down
+
+| Down | Effect | Why |
+|---|---|---|
+| Redis | Requests continue without rate limits or the circuit breaker | Budgets still cap the cost, so staying up is worth more |
+| Postgres | Requests get a 503 | Nobody can be authenticated or billed |
+
+## What is logged
+
+Every request that passes the key, budget and rate checks gets a row in
+`usage_logs`, including ones that fail. Refused requests don't. Writing a row for
+each would let a runaway client load the database that the limits protect. They
+will be counted in the Prometheus metrics instead.

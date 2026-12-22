@@ -1,4 +1,5 @@
 -r requirements.txt
+asyncpg-stubs==0.32.0
 fakeredis[lua]==2.42.0
 mypy==2.5.0
 openai==3.74.1

@@ -93,4 +93,6 @@ class OpenAIProvider(Provider):
 
 def _usage(data: dict[str, Any] | None) -> Usage:
     data = data or {}
-    return Usage(data.get("prompt_tokens", 0), data.get("completion_tokens", 0))
+    prompt, completion = data.get("prompt_tokens", 0), data.get("completion_tokens", 0)
+    # Some compatible APIs count billed thinking tokens in the total only.
+    return Usage(prompt, max(completion, data.get("total_tokens", 0) - prompt))

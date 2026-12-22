@@ -18,7 +18,16 @@ jobs:
         options: >-
           --health-cmd "redis-cli ping" --health-interval 2s
           --health-timeout 3s --health-retries 10
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s
+          --health-timeout 3s --health-retries 10
     env:
+      TEST_DATABASE_URL: postgresql://postgres:test@localhost:5432/postgres
       TEST_REDIS_URL: redis://localhost:6379/15
     defaults:
       run:
@@ -40,6 +49,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: cp .env.example .env
+      - run: sed "s/^ADMIN_API_KEY=$/ADMIN_API_KEY=ci-only/" .env.example > .env
       - run: docker compose --profile gateway up -d --build --wait
       - run: curl --fail --silent http://localhost:8000/health
+      - name: Create a team
+        run: >-
+          curl --fail --silent http://localhost:8000/admin/teams
+          -H "X-Admin-Key: ci-only" -H "Content-Type: application/json"
+          -d '{"name": "ci", "monthly_budget_usd": 1}'
