@@ -143,19 +143,42 @@ async def test_a_delivery_too_many_changes_nothing(service):
     assert len(await service.sql("SELECT * FROM outbox")) == 1
 
 
-async def test_a_failed_run_carries_on_where_it_stopped(service):
-    class OutOfQuota(ScriptedModel):
-        async def chat(self, messages, tools):
-            if not self.replies:
-                raise GatewayError("LLM gateway: slow down")
-            return await super().chat(messages, tools)
+class OutOfQuota(ScriptedModel):
+    async def chat(self, messages, tools):
+        if not self.replies:
+            raise GatewayError("LLM gateway: slow down")
+        return await super().chat(messages, tools)
 
+
+async def replayed(service, run_id):
+    async with open_store(service.settings) as (_, store):
+        run = await store.run(UUID(run_id))
+        return run, await replay(run, await store.steps(UUID(run_id)), service.settings)
+
+
+@pytest.mark.parametrize("calls_before", [2, 3])  # inside a node, and between two nodes
+async def test_a_failed_run_carries_on_where_it_stopped(service, calls_before):
     run_id = await service.start()
-    assert await service.work(model=OutOfQuota(*UNTIL_APPROVAL[:3])) == "failed"
+    assert await service.work(model=OutOfQuota(*UNTIL_APPROVAL[:calls_before])) == "failed"
     assert (await service.get(f"/runs/{run_id}"))["error"] == "LLM gateway: slow down"
     service.queue.append(UUID(run_id))
-    assert await service.work(*UNTIL_APPROVAL[3:]) == "waiting"
-    assert len(service.search.questions) == 1
+    # The supervisor's finished turn isn't repeated. The researcher's half-done one is.
+    left = UNTIL_APPROVAL[1:] if calls_before == 2 else UNTIL_APPROVAL[3:]
+    assert await service.work(*left) == "waiting"
+    [approval] = await service.get("/approvals")
+    await service.api.post(f"/approvals/{approval['id']}", json={"decision": "approve"})
+    assert await service.work(*AFTER_APPROVAL) == "completed"
+    run, output = await replayed(service, run_id)
+    assert output == run["output"]
+
+
+async def test_a_result_that_was_not_saved_is_not_worked_out_again(service):
+    run_id = await service.start("Hello")
+    await service.work(says("Hi!"), says("nothing"))
+    await service.sql("UPDATE runs SET status = 'running', output = NULL")
+    service.queue.append(UUID(run_id))
+    assert await service.work() == "completed"
+    assert (await service.get(f"/runs/{run_id}"))["output"]["answer"] == "Hi!"
 
 
 async def test_limits_count_across_workers(service):
@@ -169,11 +192,11 @@ async def test_a_run_can_be_replayed_from_its_audit_trail(service):
     body = {"decision": "edit", "args": {"body": "Short."}}
     await service.api.post(f"/approvals/{approval['id']}", json=body)
     await service.work(*AFTER_APPROVAL)
-    async with open_store(service.settings) as (_, store):
-        run = await store.run(UUID(run_id))
-        steps = await store.steps(UUID(run_id))
-    assert await replay(run, steps, service.settings) == run["output"]
+    run, output = await replayed(service, run_id)
+    assert output == run["output"]
     # A trail that was tampered with doesn't pass.
+    async with open_store(service.settings) as (_, store):
+        steps = await store.steps(UUID(run_id))
     search_step = next(s for s in steps if s["payload_json"].get("tool") == "rag_search")
     search_step["payload_json"]["result"]["answer"] = "$900 a night [1]."
     with pytest.raises(Mismatch):

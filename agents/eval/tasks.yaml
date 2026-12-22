@@ -12,8 +12,8 @@
   request: How early do I have to book an international flight?
   answer: ['\b21\b']
 - id: two-facts
-  request: What is the daily cap on petrol for a hire car, and how much per person may a team dinner on the company card cost?
-  answer: ['\b300\b', '\b100\b']
+  request: What is the daily cap on petrol for a hire car, and by what percentage may a supplier's bill exceed its purchase order?
+  answer: ['\b300\b', '\b10\s?(%|percent)']
 - id: not-in-documents
   request: What is the wifi password for the Berlin office?
   answer: ["(not|n't|no) .*(find|found|cover|contain|document|information|mention|provide)|unable"]

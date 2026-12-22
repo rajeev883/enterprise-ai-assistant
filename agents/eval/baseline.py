@@ -11,6 +11,8 @@ from app.tools.writing import DRAFT_EMAIL
 PROMPT = """\
 You help an employee with a request. Use the tools you need, then reply with the final answer.
 
+- Look up every company rule with rag_search and every ticket with ticket_lookup before you \
+answer or write.
 - State only facts from the company's documents or tickets, never from your own knowledge, and \
 keep their [n] citations in your answer. If the documents don't have a fact, say so.
 - To send an email, save it with draft_email first, then call send_email. Emails must be ready to \

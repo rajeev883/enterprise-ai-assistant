@@ -85,8 +85,23 @@ class RecordedRun(Run):
         return payload
 
 
+def without_first_tries(steps: Sequence[Row]) -> list[Row]:
+    """Leave out what a node did before it was cut off and started again."""
+    agents = {"recall": "memory", "remember": "memory", "execute": "actor", "approval": "human"}
+    kept: list[Row] = []
+    for step in steps:
+        if step["agent"] != "system":
+            kept.append(step)
+        elif node := step["payload_json"].get("restarted"):
+            # A node never follows one of the same agent, so its steps are the last ones.
+            while kept and kept[-1]["agent"] == agents.get(node, node):
+                kept.pop()
+    return kept
+
+
 async def replay(run: Row, steps: Sequence[Row], settings: Settings) -> dict[str, Any]:
     """The output of the replayed run, to compare with the recorded one."""
+    steps = without_first_tries(steps)
 
     def of(type_: str) -> Iterator[Row]:
         return iter([step for step in steps if step["step_type"] == type_])

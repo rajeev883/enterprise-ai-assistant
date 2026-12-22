@@ -114,8 +114,9 @@ async def advance(run_id: UUID, settings: Settings, overrides: Overrides | None 
         context = Context(run, team)
 
         saved = await graph.aget_state(config)
+        finished = saved.created_at is not None and not saved.next
         work: Any = None  # carry on from the last checkpoint
-        if not saved.next:
+        if saved.created_at is None:
             work = {"turns": 0}
         elif saved.interrupts:
             approval = await store.approval_for(run_id, saved.interrupts[0].id)
@@ -131,10 +132,14 @@ async def advance(run_id: UUID, settings: Settings, overrides: Overrides | None 
                         "by": approval["decided_by"],
                     }
                 )
+        elif not finished:
+            # The replay needs to know that this node's first try didn't count.
+            await run.record("system", "decision", {"restarted": saved.next[0]})
 
         await store.set_status(run_id, "running")
         try:
-            await graph.ainvoke(work, config, context=context)
+            if not finished:  # else the worker died just before it saved the result
+                await graph.ainvoke(work, config, context=context)
         except LimitReached as exc:
             await run.record("system", "error", {"message": str(exc)})
             await store.set_status(run_id, "stopped", error=str(exc))
