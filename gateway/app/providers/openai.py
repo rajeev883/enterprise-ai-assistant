@@ -1,4 +1,4 @@
-"""OpenAI Chat Completions, and any API that copies it (Gemini, for example)."""
+"""OpenAI Chat Completions, and any API that copies it (Gemini and Groq, for example)."""
 
 import json
 from collections.abc import AsyncIterator
@@ -11,6 +11,7 @@ from app.providers.base import (
     CompletionResult,
     FinishReason,
     Provider,
+    ProviderRejected,
     ProviderUnavailable,
     StreamEnd,
     StreamEvent,
@@ -71,6 +72,16 @@ class OpenAIProvider(Provider):
         if finish_reason is None:
             raise self._cut_off()
         yield StreamEnd(finish_reason, usage)
+
+    def _raise_for_status(self, response: httpx.Response) -> None:
+        try:
+            super()._raise_for_status(response)
+        except ProviderRejected as exc:
+            # Groq sends a 413 when one request needs more tokens than the account
+            # may use per minute. That is a quota, which another provider doesn't share.
+            if exc.status == 413 and '"rate_limit_exceeded"' in response.text:
+                exc.status = 429
+            raise
 
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self._api_key}"}

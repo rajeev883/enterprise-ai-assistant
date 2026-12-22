@@ -37,7 +37,9 @@ cp .env.example .env
 
 Open `.env` and set:
 
-- at least one of `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`
+- at least one of `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or
+  `GROQ_API_KEY`. Gemini and Groq have free tiers, and with both set each backs up
+  the other.
 - `ADMIN_API_KEY`, to a long random value you make up
 
 Then start Postgres, Redis and the gateway:
