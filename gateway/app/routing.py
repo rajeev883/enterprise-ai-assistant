@@ -1,6 +1,7 @@
 """Picks a provider for each request, retries failures and fails over.
 
 For each target in the alias's chain:
+  - skip it if the request has tools and the model can't use them
   - skip it if its circuit is open
   - on a timeout, connection error or 5xx, retry with backoff, then move on
   - on a 4xx, never retry. If the caller's request is at fault, stop, because
@@ -45,6 +46,10 @@ class UnknownAlias(Exception):
 
 
 class NoProviderConfigured(Exception):
+    pass
+
+
+class ToolsNotSupported(Exception):
     pass
 
 
@@ -167,7 +172,13 @@ class Router:
             finally:
                 waited += time.monotonic() - start
 
-        for route in self.chain(alias):
+        routes = self.chain(alias)
+        if request.tools:
+            able = [route for route in routes if route.target.supports_tools]
+            routes = [replace(route, is_fallback=i > 0) for i, route in enumerate(able)]
+            if not routes:
+                raise ToolsNotSupported(alias)
+        for route in routes:
             name = route.provider.name
             if not await self._breaker.allow(name):
                 logger.info("skipped: alias=%s provider=%s circuit is open", alias, name)

@@ -10,12 +10,14 @@ from app.providers.base import (
     CompletionRequest,
     CompletionResult,
     FinishReason,
+    Message,
     Provider,
     ProviderRejected,
     ProviderUnavailable,
     StreamEnd,
     StreamEvent,
     TextDelta,
+    ToolCall,
     Usage,
     iter_sse_data,
 )
@@ -28,6 +30,7 @@ _FINISH_REASONS: dict[str | None, FinishReason] = {
     "max_tokens": "length",
     "model_context_window_exceeded": "length",
     "refusal": "content_filter",
+    "tool_use": "tool_calls",
 }
 
 
@@ -43,6 +46,11 @@ class AnthropicProvider(Provider):
                 text="".join(b["text"] for b in data["content"] if b["type"] == "text"),
                 finish_reason=_FINISH_REASONS.get(data["stop_reason"], "stop"),
                 usage=Usage(_input_tokens(data["usage"]), data["usage"]["output_tokens"]),
+                tool_calls=tuple(
+                    ToolCall(b["id"], b["name"], json.dumps(b["input"]))
+                    for b in data["content"]
+                    if b["type"] == "tool_use"
+                ),
             )
 
     async def stream(self, model: str, request: CompletionRequest) -> AsyncIterator[StreamEvent]:
@@ -50,6 +58,8 @@ class AnthropicProvider(Provider):
         input_tokens = output_tokens = 0
         stop_reason: str | None = None
         finished = False
+        tool: dict[str, Any] | None = None  # the tool call being received
+        tool_json = ""
         async with self._post_stream("/v1/messages", body, self._headers()) as response:
             async for payload in iter_sse_data(response):
                 event = json.loads(payload)
@@ -58,6 +68,13 @@ class AnthropicProvider(Provider):
                         input_tokens = _input_tokens(event["message"]["usage"])
                     case "content_block_delta" if event["delta"]["type"] == "text_delta":
                         yield TextDelta(event["delta"]["text"])
+                    case "content_block_start" if event["content_block"]["type"] == "tool_use":
+                        tool, tool_json = event["content_block"], ""
+                    case "content_block_delta" if event["delta"]["type"] == "input_json_delta":
+                        tool_json += event["delta"]["partial_json"]
+                    case "content_block_stop" if tool is not None:
+                        yield ToolCall(tool["id"], tool["name"], tool_json or "{}")
+                        tool = None
                     case "message_delta":
                         stop_reason = event["delta"].get("stop_reason")
                         output_tokens = event["usage"]["output_tokens"]
@@ -92,18 +109,51 @@ class AnthropicProvider(Provider):
         body: dict[str, Any] = {
             "model": model,
             "max_tokens": request.max_tokens or DEFAULT_MAX_TOKENS,
-            "messages": [
-                {"role": m.role, "content": m.content}
-                for m in request.messages
-                if m.role != "system"
-            ],
+            "messages": _messages(request.messages),
         }
         # System text is a top-level field here, not a message.
         if system := "\n\n".join(m.content for m in request.messages if m.role == "system"):
             body["system"] = system
         if request.stop:
             body["stop_sequences"] = request.stop
+        if request.tools:
+            body["tools"] = [
+                {"name": t.name, "description": t.description, "input_schema": t.parameters}
+                for t in request.tools
+            ]
+            body["tool_choice"] = {"type": request.tool_choice}
         return body | request.extra_body
+
+
+def _messages(messages: list[Message]) -> list[dict[str, Any]]:
+    converted: list[dict[str, Any]] = []
+    previous = ""
+    for message in messages:
+        if message.role == "system":
+            continue
+        if message.role == "tool":
+            result = {
+                "type": "tool_result",
+                "tool_use_id": message.tool_call_id,
+                "content": message.content,
+            }
+            # The results of one turn have to be together in one user message.
+            if previous == "tool":
+                converted[-1]["content"].append(result)
+            else:
+                converted.append({"role": "user", "content": [result]})
+        elif message.tool_calls:
+            blocks: list[dict[str, Any]] = [
+                {"type": "tool_use", "id": c.id, "name": c.name, "input": json.loads(c.arguments)}
+                for c in message.tool_calls
+            ]
+            if message.content:
+                blocks.insert(0, {"type": "text", "text": message.content})
+            converted.append({"role": "assistant", "content": blocks})
+        else:
+            converted.append({"role": message.role, "content": message.content})
+        previous = message.role
+    return converted
 
 
 def _input_tokens(usage: dict[str, Any]) -> int:

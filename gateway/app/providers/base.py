@@ -1,6 +1,7 @@
 """The internal request/response format and the interface every adapter implements."""
 
 import json
+import uuid
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
@@ -9,14 +10,35 @@ from typing import Any, ClassVar, Literal
 
 import httpx
 
-Role = Literal["system", "user", "assistant"]
-FinishReason = Literal["stop", "length", "content_filter"]
+Role = Literal["system", "user", "assistant", "tool"]
+FinishReason = Literal["stop", "length", "content_filter", "tool_calls"]
+
+
+@dataclass(frozen=True, slots=True)
+class ToolCall:
+    """A model asking for one tool to be run. In a stream it is sent whole, because
+    half of its arguments are no use to anyone."""
+
+    id: str
+    name: str
+    arguments: str  # JSON, as the model wrote it
+    # What Gemini needs back with the call, passed through the caller untouched.
+    extra_content: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Tool:
+    name: str
+    description: str
+    parameters: dict[str, Any]  # a JSON schema
 
 
 @dataclass(frozen=True, slots=True)
 class Message:
     role: Role
     content: str
+    tool_calls: tuple[ToolCall, ...] = ()  # on assistant messages
+    tool_call_id: str = ""  # on tool messages: the call this is the result of
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,6 +48,8 @@ class CompletionRequest:
     temperature: float | None = None
     top_p: float | None = None
     stop: list[str] = field(default_factory=list)
+    tools: list[Tool] = field(default_factory=list)
+    tool_choice: Literal["auto", "none"] = "auto"
     extra_body: dict[str, Any] = field(default_factory=dict)
 
 
@@ -40,6 +64,7 @@ class CompletionResult:
     text: str
     finish_reason: FinishReason
     usage: Usage
+    tool_calls: tuple[ToolCall, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,7 +80,7 @@ class StreamEnd:
     usage: Usage
 
 
-StreamEvent = TextDelta | StreamEnd
+StreamEvent = TextDelta | ToolCall | StreamEnd
 
 
 class ProviderError(Exception):
@@ -105,7 +130,7 @@ class Provider(ABC):
 
     @abstractmethod
     def stream(self, model: str, request: CompletionRequest) -> AsyncIterator[StreamEvent]:
-        """Yield TextDelta events as they arrive, then one StreamEnd.
+        """Yield TextDelta and ToolCall events as they arrive, then one StreamEnd.
 
         Raises ProviderError if the stream fails or ends without finishing.
         """
@@ -167,6 +192,21 @@ class Provider(ABC):
 
     def _cut_off(self) -> ProviderUnavailable:
         return ProviderUnavailable(self.name, f"{self.name} ended the stream before finishing")
+
+
+def new_tool_call_id() -> str:
+    """For providers that don't name their calls."""
+    return f"call_{uuid.uuid4().hex[:24]}"
+
+
+def function_schema(tool: Tool) -> dict[str, Any]:
+    """OpenAI's way to describe a tool, which Ollama shares."""
+    function = {
+        "name": tool.name,
+        "description": tool.description,
+        "parameters": tool.parameters,
+    }
+    return {"type": "function", "function": function}
 
 
 def _error_detail(response: httpx.Response) -> str:

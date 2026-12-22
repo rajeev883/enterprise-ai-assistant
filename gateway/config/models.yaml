@@ -16,6 +16,8 @@ routing:
 #                     environment, the provider counts as not configured.
 #   base_url_env      env var that overrides base_url
 #   max_tokens_field  (openai type) request field that carries the token limit
+#   thought_signatures  (openai type) true if tool calls must be sent back with
+#                     the signature they came with, as Gemini requires
 providers:
   openai:
     type: openai
@@ -33,6 +35,7 @@ providers:
     base_url: https://generativelanguage.googleapis.com/v1beta/openai
     api_key_env: GEMINI_API_KEY
     max_tokens_field: max_tokens
+    thought_signatures: true
   # Groq (GroqCloud, not xAI's Grok) runs open models behind the same API shape.
   groq:
     type: openai
@@ -46,12 +49,17 @@ providers:
 # Aliases: what callers ask for, mapped to an ordered chain of targets.
 # The gateway tries them in order and leaves out providers that aren't configured.
 #   supports_sampling  false if the model rejects temperature / top_p
+#   supports_tools     false if the model can't be used with tools. Requests that
+#                      have tools then skip it
 #   extra_body         extra fields merged into the provider's request
 aliases:
   smart:
     - provider: openai
       model: gpt-6.2-sol
       supports_sampling: false
+      # OpenAI's Chat Completions API takes tools only with reasoning off, and this
+      # model can't turn it off. Its Responses API has no such limit.
+      supports_tools: false
     - provider: anthropic
       model: claude-opus-5-6
       extra_body: {output_config: {effort: medium}}

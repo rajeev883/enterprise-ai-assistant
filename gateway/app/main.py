@@ -32,6 +32,7 @@ from app.providers.base import (
     ProviderTimeout,
     StreamEvent,
     TextDelta,
+    ToolCall,
 )
 from app.ratelimit import RateLimited, RateLimiter
 from app.routing import (
@@ -40,9 +41,10 @@ from app.routing import (
     NoProviderConfigured,
     Route,
     Router,
+    ToolsNotSupported,
     UnknownAlias,
 )
-from app.schemas import ChatCompletionRequest, error_body, usage_body
+from app.schemas import ChatCompletionRequest, error_body, tool_call_body, usage_body
 
 logger = logging.getLogger("gateway")
 
@@ -101,6 +103,7 @@ def create_app(
     app.add_exception_handler(RequestValidationError, _on_invalid_request)
     app.add_exception_handler(UnknownAlias, _on_unknown_alias)
     app.add_exception_handler(NoProviderConfigured, _on_no_provider)
+    app.add_exception_handler(ToolsNotSupported, _on_tools_not_supported)
     app.add_exception_handler(AllCircuitsOpen, _on_all_circuits_open)
     app.add_exception_handler(AllProvidersFailed, _on_all_providers_failed)
     app.add_exception_handler(ProviderError, _on_provider_error)
@@ -177,9 +180,15 @@ async def chat_completions(body: ChatCompletionRequest, request: Request, caller
         try:
             route, result = await router.complete(body.model, internal)
             record.route, record.usage, record.status = route, result.usage, "ok"
-            record.output_chars = len(result.text)
+            record.output_chars = len(result.text) + sum(
+                len(call.arguments) for call in result.tool_calls
+            )
         finally:
             await _finish(record, state.pool, state.limiter)
+        message: dict[str, Any] = {"role": "assistant", "content": result.text}
+        if result.tool_calls:
+            message["content"] = result.text or None
+            message["tool_calls"] = [tool_call_body(call) for call in result.tool_calls]
         return JSONResponse(
             {
                 "id": completion_id,
@@ -189,14 +198,15 @@ async def chat_completions(body: ChatCompletionRequest, request: Request, caller
                 "choices": [
                     {
                         "index": 0,
-                        "message": {"role": "assistant", "content": result.text},
+                        "message": message,
                         "finish_reason": result.finish_reason,
                         "logprobs": None,
                     }
                 ],
                 "usage": usage_body(result.usage),
             },
-            headers=_route_headers(route),
+            # Lets the agent service add up what one of its runs has cost.
+            headers=_route_headers(route) | {"x-gateway-cost-usd": f"{record.cost_usd:f}"},
         )
 
     # This returns once the first token is in, so a failure before that point
@@ -235,6 +245,8 @@ async def _recorded(
             async for event in events:
                 if isinstance(event, TextDelta):
                     record.output_chars += len(event.text)
+                elif isinstance(event, ToolCall):
+                    record.output_chars += len(event.arguments)
                 else:
                     record.usage, record.status = event.usage, "ok"
                 yield event
@@ -276,7 +288,7 @@ async def _sse(
     chunk_base: dict[str, Any],
     include_usage: bool,
 ) -> AsyncIterator[str]:
-    def chunk(delta: dict[str, str], finish_reason: str | None = None) -> str:
+    def chunk(delta: dict[str, Any], finish_reason: str | None = None) -> str:
         choice = {"index": 0, "delta": delta, "finish_reason": finish_reason}
         return _data(chunk_base | {"choices": [choice]})
 
@@ -284,10 +296,14 @@ async def _sse(
     # we stop paying for tokens nobody will read.
     async with aclosing(events):
         yield chunk({"role": "assistant", "content": ""})
+        tool_calls = 0
         try:
             async for event in events:
                 if isinstance(event, TextDelta):
                     yield chunk({"content": event.text})
+                elif isinstance(event, ToolCall):
+                    yield chunk({"tool_calls": [{"index": tool_calls} | tool_call_body(event)]})
+                    tool_calls += 1
                 else:
                     yield chunk({}, event.finish_reason)
                     if include_usage:
@@ -336,6 +352,14 @@ async def _on_no_provider(_: Request, exc: Exception) -> JSONResponse:
     message = f"No provider is configured for '{exc}'. Set a provider API key in .env."
     return JSONResponse(
         error_body(message, "provider_error", "no_provider_configured"), status_code=503
+    )
+
+
+async def _on_tools_not_supported(_: Request, exc: Exception) -> JSONResponse:
+    message = f"No configured model behind '{exc}' can use tools through this gateway"
+    return JSONResponse(
+        error_body(message, "invalid_request_error", "tools_not_supported", "tools"),
+        status_code=400,
     )
 
 

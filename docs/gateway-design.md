@@ -8,7 +8,7 @@ do differently.
 Requests are converted from OpenAI's shape to a small internal format, and each
 adapter converts that to its provider's API. Adding a provider means writing one
 class, not touching every other one. The cost is that a feature such as tool
-calling has to be added to the internal format before any caller can use it.
+calling had to be added to the internal format before any caller could use it.
 
 The adapters use plain `httpx` instead of the providers' SDKs. That keeps
 timeouts and retries in one place, which matters because the gateway will do its
@@ -26,8 +26,31 @@ response header, because failing would tie callers to one provider's rules.
 
 ## Unsupported fields are refused
 
-A request with `tools` gets a 400. Ignoring the field would return a normal
-looking answer that never calls the tool, which is much harder to debug.
+A request with `response_format`, for example, gets a 400. Ignoring the field
+would return a normal looking answer in the wrong format, which is much harder to
+debug.
+
+## Tool calling
+
+The three APIs describe the same thing differently. OpenAI sends arguments as a
+string of JSON, Anthropic and Ollama as an object. Anthropic wants all results of
+one turn in a single user message, and OpenAI wants one message each. The
+adapters hide that, so a caller always sees OpenAI's shape.
+
+- **Streams send each tool call whole.** Half of a call's arguments can't be run,
+  so the adapters join the pieces. Text still arrives token by token.
+- **A tool can't be forced.** Claude Opus 5.6 refuses it, so an alias that may lead
+  to that model can't promise it. `tool_choice` takes `auto` and `none`.
+- **Models that can't use tools are skipped.** `supports_tools: false` in
+  `models.yaml` marks them. OpenAI's Chat Completions API takes tools only with
+  reasoning off, which `gpt-6.2-sol` doesn't allow.
+- **Gemini's signatures are carried along.** Gemini signs its tool calls and refuses
+  a conversation in which the signature is missing. The gateway returns it in
+  `extra_content` and callers send it back unchanged. After a failover the calls
+  came from another model, so the gateway adds the stand-in value that Google
+  documents for this.
+- **A garbled tool call is retried.** Groq reports one as a 400, although the
+  request was fine. The gateway treats it as a provider failure.
 
 ## The first token is awaited before the 200
 

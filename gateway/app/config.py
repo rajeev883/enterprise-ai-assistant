@@ -23,6 +23,7 @@ class ProviderConfig(_Strict):
     base_url_env: str | None = None
     api_key_env: str | None = None
     max_tokens_field: Literal["max_tokens", "max_completion_tokens"] = "max_completion_tokens"
+    thought_signatures: bool = False
 
     def resolve_base_url(self, env: Mapping[str, str]) -> str:
         override = env.get(self.base_url_env, "") if self.base_url_env else ""
@@ -41,6 +42,7 @@ class Target(_Strict):
     provider: str
     model: str
     supports_sampling: bool = True
+    supports_tools: bool = True
     extra_body: dict[str, Any] = Field(default_factory=dict)
 
 

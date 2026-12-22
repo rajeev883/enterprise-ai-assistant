@@ -8,8 +8,19 @@ an agent system that asks a human before doing anything risky.
 |---|---|
 | [LLM gateway](gateway/) | Working: OpenAI-compatible endpoint, three provider adapters, streaming, model aliases, failover, circuit breaker, team keys, budgets, rate limits, usage logs and a dashboard |
 | [RAG service](rag/) | Working: Markdown, HTML and PDF ingestion, hybrid search with reranking, answers with checked citations, and an eval |
-| [Agent service](agents/) | Not started |
+| [Agent service](agents/) | Working: a supervisor with research, writing, review and action agents, approval before anything risky, memory, background runs and an audit trail that can be replayed |
 | [UI](ui/) | Not started |
+
+## Agent results
+
+12 tasks, with a small local model (`qwen3:4b-instruct`), so mostly a test of the method:
+
+| System | Tasks done | Model calls | Tokens | Time | Cost per task |
+|---|---|---|---|---|---|
+| Team of agents | 6 of 12 | 10.5 | 8,601 | 207 s | $0.0031 |
+| Single agent | 4 of 12 | 2.0 | 2,183 | 23 s | $0.0008 |
+
+[What each got wrong, and how it was measured](docs/agents-eval.md)
 
 ## Gateway results
 
@@ -99,6 +110,16 @@ docker compose exec rag python -m eval.fetch_corpus
 Ask questions at <http://localhost:8001/docs> with `POST /ask`.
 [More about the RAG service](rag/README.md).
 
+### Give the agents a task
+
+```
+docker compose --profile agents up -d --build --wait
+```
+
+At <http://localhost:8002/docs>, `POST /runs` takes a request such as "Read ticket
+1001 and send Dana a reply with the hotel price limit". The agents look it up, write
+the email and wait for your approval. [Step by step](agents/README.md#run-it).
+
 ### After a change
 
 After changing `.env`, run the `docker compose` command again. After changing
@@ -128,7 +149,7 @@ more memory. [More about it](observability/README.md).
 ### Stopping
 
 ```
-docker compose --profile gateway --profile rag --profile ollama --profile observability down
+docker compose --profile agents --profile ollama --profile observability down
 ```
 
 Your data stays in Docker volumes. Adding `-v` deletes it.
@@ -185,8 +206,8 @@ and rerun the `docker compose` command from the quick start. The example script
 still gets an answer and prints which model gave it.
 
 **Current limits.** Docker Compose publishes the gateway on `127.0.0.1` only,
-because it has no HTTPS yet. Tool calling, images and `response_format` get a 400
-instead of being ignored.
+because it has no HTTPS yet. Images, `response_format` and
+forcing a tool with `tool_choice` get a 400 instead of being ignored.
 
 The reasoning behind the design is in [docs/gateway-design.md](docs/gateway-design.md).
 

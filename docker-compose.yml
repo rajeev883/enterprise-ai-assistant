@@ -4,6 +4,7 @@
 #   docker compose --profile gateway --profile ollama up -d   ... + local model
 #   docker compose --profile gateway --profile observability up -d   ... + dashboard
 #   docker compose --profile rag up -d --build                gateway + document search
+#   docker compose --profile agents up -d --build             ... + agents and their worker
 # Ports bind to 127.0.0.1 so nothing is reachable from the network.
 services:
   postgres:
@@ -33,7 +34,7 @@ services:
     mem_limit: 128m
 
   gateway:
-    profiles: ["gateway", "rag"]
+    profiles: ["gateway", "rag", "agents"]
     build: ./gateway
     env_file: .env
     environment:
@@ -52,7 +53,7 @@ services:
     mem_limit: 256m
 
   chroma:
-    profiles: ["rag"]
+    profiles: ["rag", "agents"]
     image: chromadb/chroma:1.5.9
     environment:
       ANONYMIZED_TELEMETRY: "FALSE"
@@ -66,7 +67,7 @@ services:
     mem_limit: 512m
 
   rag:
-    profiles: ["rag"]
+    profiles: ["rag", "agents"]
     build: ./rag
     environment:
       GATEWAY_URL: http://gateway:8000/v1
@@ -88,6 +89,47 @@ services:
     ports: ["127.0.0.1:8001:8001"]
     volumes: ["rag_data:/srv/data"]
     mem_limit: 2g
+
+  agents:
+    profiles: ["agents"]
+    build: ./agents
+    image: enterprise-ai-assistant-agents
+    environment: &agents-environment
+      GATEWAY_URL: http://gateway:8000/v1
+      GATEWAY_API_KEY: ${GATEWAY_API_KEY:-}
+      AGENT_MODEL: ${AGENT_MODEL:-smart}
+      RAG_URL: http://rag:8001
+      REDIS_URL: redis://redis:6379/1
+      CHROMA_HOST: chroma
+      ALLOWED_RECIPIENTS: ${ALLOWED_RECIPIENTS:-example.com}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-assistant}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env first}
+      PGDATABASE: ${POSTGRES_DB:-assistant}
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      rag: {condition: service_healthy}
+    ports: ["127.0.0.1:8002:8002"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health', timeout=2)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    mem_limit: 384m
+
+  # Works on the runs in the background. Same image as the API.
+  agents-worker:
+    profiles: ["agents"]
+    image: enterprise-ai-assistant-agents
+    command: celery -A app.worker worker --loglevel INFO --concurrency ${AGENT_WORKERS:-1}
+    environment: *agents-environment
+    depends_on:
+      agents: {condition: service_healthy}  # it creates the tables
+    volumes: ["agents_data:/srv/data"]  # results of the eval
+    mem_limit: 512m
 
   ollama:
     profiles: ["ollama"]
@@ -129,5 +171,6 @@ volumes:
   ollama_data:
   chroma_data:
   rag_data:
+  agents_data:
   prometheus_data:
   grafana_data:
