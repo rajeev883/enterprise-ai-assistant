@@ -4,6 +4,8 @@ fastapi==0.168.4
 httpx==0.29.0
 langgraph==1.3.5
 langgraph-checkpoint-postgres==3.3.0
-psycopg[binary,pool]
+psycopg[binary,pool]==3.3.10
 pydantic==2.14.4
+# Embeds notes for chromadb 1.5.9, which can't use tokenizers 1.0.
+tokenizers==0.23.3
 uvicorn==0.58.0

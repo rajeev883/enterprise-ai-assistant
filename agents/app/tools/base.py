@@ -22,6 +22,7 @@ class Arguments(BaseModel):
 
 
 A = TypeVar("A", bound=Arguments)
+M = TypeVar("M", bound=BaseModel)
 
 
 class ToolError(Exception):
@@ -37,9 +38,16 @@ class Tool(Generic[A]):
     name: str
     description: str
     arguments: type[A]
-    run: Callable[[A, "Run"], Awaitable[dict[str, Any]]]
+    run: Callable[[Any, "Run"], Awaitable[dict[str, Any]]]
     risk: Risk = "low"
     timeout: float = 30
+    # For tools whose action holds more than the model fills in. `prepare` builds the
+    # action, which is what a person sees, may edit, and what `run` then gets.
+    action: type[Arguments] | None = None
+    prepare: Callable[[A, "Run"], dict[str, Any]] | None = None
+    # Rules a schema can't express. Applied before a person is asked, and again to
+    # what they send back.
+    check: Callable[[Arguments], None] | None = None
 
     def schema(self) -> dict[str, Any]:
         """The tool as a model sees it, in OpenAI's format."""
@@ -57,23 +65,36 @@ class Tool(Generic[A]):
         value = parse_object(arguments)
         if value is None:
             raise ToolError("The arguments must be a JSON object", "invalid_arguments")
-        return self.validate(value)
 
-    def validate(self, value: dict[str, Any]) -> A:
-        try:
-            return self.arguments.model_validate(value)
-        except ValidationError as exc:
-            problems = "; ".join(
-                f"{'.'.join(map(str, e['loc'])) or 'arguments'}: {e['msg']}" for e in exc.errors()
-            )
-            raise ToolError(problems, "invalid_arguments") from exc
+        return _validated(self.arguments, value)
 
-    async def call(self, arguments: A, run: "Run") -> dict[str, Any]:
+    def propose(self, arguments: A, run: "Run") -> dict[str, Any]:
+        """The full action, ready to be shown to a person."""
+        value = self.prepare(arguments, run) if self.prepare else arguments.model_dump()
+        return self.validate_action(value).model_dump()
+
+    def validate_action(self, value: dict[str, Any]) -> Arguments:
+        action = _validated(self.action or self.arguments, value)
+        if self.check:
+            self.check(action)
+        return action
+
+    async def call(self, action: Arguments, run: "Run") -> dict[str, Any]:
         try:
             async with asyncio.timeout(self.timeout):
-                return await self.run(arguments, run)
+                return await self.run(action, run)
         except TimeoutError as exc:
             raise ToolError(f"No result after {self.timeout:.0f} s", "timeout") from exc
+
+
+def _validated(model: type[M], value: dict[str, Any]) -> M:
+    try:
+        return model.model_validate(value)
+    except ValidationError as exc:
+        problems = "; ".join(
+            f"{'.'.join(map(str, e['loc'])) or 'arguments'}: {e['msg']}" for e in exc.errors()
+        )
+        raise ToolError(problems, "invalid_arguments") from exc
 
 
 def error_result(error: ToolError) -> dict[str, Any]:

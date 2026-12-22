@@ -1,0 +1,6 @@
+*
+!app
+!eval
+!migrations
+!requirements.txt
+**/__pycache__

@@ -21,6 +21,14 @@ class Settings:
     # document search can each be pointed at a different one.
     agent_model: str = "smart"
     rag_url: str = "http://localhost:8001"
+    database_url: str | None = None  # without it, PGHOST, PGUSER, ... are used
+    redis_url: str = "redis://localhost:6379/1"
+    chroma_host: str = "localhost"
+    chroma_port: int = 8000
+    # Addresses and domains that send_email may write to. The default is a domain
+    # that nobody can own.
+    allowed_recipients: tuple[str, ...] = ("example.com",)
+    timeout_seconds: float = 300
     # How long a run waits in total when the gateway says to slow down.
     patience_seconds: float = 180
     limits: Limits = Limits()
@@ -37,6 +45,15 @@ class Settings:
             gateway_api_key=text("GATEWAY_API_KEY", ""),
             agent_model=text("AGENT_MODEL", cls.agent_model),
             rag_url=text("RAG_URL", cls.rag_url).rstrip("/"),
+            database_url=env.get("DATABASE_URL") or None,
+            redis_url=text("REDIS_URL", cls.redis_url),
+            chroma_host=text("CHROMA_HOST", cls.chroma_host),
+            chroma_port=int(text("CHROMA_PORT", str(cls.chroma_port))),
+            allowed_recipients=tuple(
+                entry.strip().lower()
+                for entry in text("ALLOWED_RECIPIENTS", "example.com").split(",")
+                if entry.strip()
+            ),
             patience_seconds=float(text("PATIENCE_SECONDS", str(cls.patience_seconds))),
             limits=Limits(
                 supervisor_turns=int(text("MAX_SUPERVISOR_TURNS", str(limits.supervisor_turns))),

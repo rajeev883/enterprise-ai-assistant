@@ -1,11 +1,14 @@
 """A scripted model and a fake document search, so no test needs a key or a network."""
 
 import json
-from collections.abc import Sequence
+import os
+import uuid
+from collections.abc import AsyncIterator, Sequence
 from decimal import Decimal
 from typing import Any
 
 import httpx
+import psycopg
 import pytest
 
 from app.audit import MemoryRecorder
@@ -101,3 +104,30 @@ def search() -> FakeSearch:
 
 def make_run(model: ScriptedModel, request: str = "Hi", **limits: int) -> Run:
     return Run(request, model, MemoryRecorder(), Limits(**limits))
+
+
+class FakeNotes:
+    def __init__(self) -> None:
+        self.saved: dict[str, list[str]] = {}
+
+    async def recall(self, user_id: str, text: str) -> list[str]:
+        return self.saved.get(user_id, [])
+
+    async def add(self, user_id: str, run_id: str, text: str) -> None:
+        self.saved.setdefault(user_id, []).append(text)
+
+    async def all(self, user_id: str) -> list[str]:
+        return self.saved.get(user_id, [])
+
+
+@pytest.fixture
+async def database_url() -> AsyncIterator[str]:
+    """A temporary database, dropped afterwards."""
+    server = os.environ.get("TEST_DATABASE_URL")
+    if not server:
+        pytest.skip("set TEST_DATABASE_URL to run the end-to-end tests")
+    name = f"test_{uuid.uuid4().hex}"
+    async with await psycopg.AsyncConnection.connect(server, autocommit=True) as admin:
+        await admin.execute(f"CREATE DATABASE {name}")
+        yield f"{server.rsplit('/', 1)[0]}/{name}"
+        await admin.execute(f"DROP DATABASE {name} WITH (FORCE)")

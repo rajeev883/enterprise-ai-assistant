@@ -1,0 +1,202 @@
+"""Whole runs against a real Postgres: API, checkpoints, approvals and audit trail."""
+
+from uuid import UUID
+
+import httpx
+import pytest
+from conftest import FakeNotes, ScriptedModel, calls, says
+from scripts import AFTER_APPROVAL, REQUEST, SENT_BODY, UNTIL_APPROVAL
+
+from app.config import Limits, Settings
+from app.gateway import GatewayError
+from app.main import create_app
+from app.replay import Mismatch, replay
+from app.services import Overrides, advance, open_store
+
+
+class Service:
+    """The API, and a worker that runs a queued run when the test says so."""
+
+    def __init__(self, database_url, search, notes):
+        self.settings = Settings(database_url=database_url, patience_seconds=0)
+        self.queue = []
+        self.search = search
+        self.notes = notes
+
+    async def enqueue(self, run_id):
+        self.queue.append(run_id)
+
+    async def work(self, *replies, model=None, **limits):
+        """Each call is a new worker process, as far as memory goes."""
+        settings = self.settings
+        if limits:
+            settings = Settings(database_url=settings.database_url, limits=Limits(**limits))
+        transport = httpx.MockTransport(self.search.handle)
+        overrides = Overrides(model or ScriptedModel(*replies), self.notes, transport)
+        return await advance(self.queue.pop(0), settings, overrides)
+
+    async def start(self, message=REQUEST):
+        response = await self.api.post("/runs", json={"message": message})
+        assert response.status_code == 202
+        return response.json()["id"]
+
+    async def get(self, path, **kwargs):
+        return (await self.api.get(path, **kwargs)).json()
+
+    async def sql(self, query):
+        async with open_store(self.settings) as (_, store):
+            return await store._all(query)
+
+
+@pytest.fixture
+async def service(database_url, search):
+    notes = FakeNotes()
+    service = Service(database_url, search, notes)
+    app = create_app(service.settings, service.enqueue, notes)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://agents"
+        ) as service.api,
+    ):
+        yield service
+
+
+async def _until_approval(service):
+    run_id = await service.start()
+    assert await service.work(*UNTIL_APPROVAL) == "waiting"
+    [approval] = await service.get("/approvals")
+    return run_id, approval
+
+
+async def test_a_run_from_question_to_sent_email(service):
+    run_id, approval = await _until_approval(service)
+    assert approval["action"] == "send_email"
+    assert approval["request"] == REQUEST
+    assert (await service.get(f"/runs/{run_id}"))["status"] == "waiting"
+    assert await service.sql("SELECT * FROM outbox") == []
+
+    response = await service.api.post(f"/approvals/{approval['id']}", json={"decision": "approve"})
+    assert response.status_code == 200
+    # A new worker carries on from the checkpoint: it isn't asked to research again.
+    assert await service.work(*AFTER_APPROVAL) == "completed"
+
+    [email] = await service.sql("SELECT * FROM outbox")
+    assert (email["recipient"], email["body"]) == ("dana@example.com", SENT_BODY)
+    run = await service.get(f"/runs/{run_id}")
+    assert run["status"] == "completed"
+    assert run["output"]["citations"][0]["source"] == "expenses.md"
+    assert run["tokens"] == 1000
+    assert float(run["cost_usd"]) == pytest.approx(0.01)
+    [decided] = [step for step in run["steps"] if step["type"] == "approval"]
+    assert (decided["payload"]["status"], decided["payload"]["by"]) == ("approved", "demo")
+    assert await service.get("/approvals") == []
+    memory = await service.get("/memory")
+    assert memory["preferences"] == {"reply_length": "short"}
+    assert len(memory["notes"]) == 1
+
+
+async def test_a_rejection_stops_the_action_and_is_recorded(service):
+    run_id, approval = await _until_approval(service)
+    body = {"decision": "reject", "note": "Not now"}
+    await service.api.post(f"/approvals/{approval['id']}", json=body)
+    assert await service.work(says("nothing")) == "rejected"
+    assert await service.sql("SELECT * FROM outbox") == []
+    [row] = await service.sql("SELECT * FROM approvals")
+    assert (row["status"], row["note"], row["decided_by"]) == ("rejected", "Not now", "demo")
+    assert row["started_at"] is None
+    assert "Not now" in (await service.get(f"/runs/{run_id}"))["output"]["answer"]
+
+
+async def test_an_approval_is_decided_once_and_only_by_its_user(service):
+    _, approval = await _until_approval(service)
+    url = f"/approvals/{approval['id']}"
+    stranger = {"X-User-Id": "someone"}
+    assert await service.get("/approvals", headers=stranger) == []
+    response = await service.api.post(url, json={"decision": "approve"}, headers=stranger)
+    assert response.status_code == 404
+    assert (await service.api.post(url, json={"decision": "approve"})).status_code == 200
+    assert (await service.api.post(url, json={"decision": "reject"})).status_code == 409
+
+
+async def test_an_edit_is_checked_before_it_counts(service):
+    _, approval = await _until_approval(service)
+    url = f"/approvals/{approval['id']}"
+    for args in ({"to": "evil@attacker.net"}, {"body": ""}, {"cc": "x@example.com"}):
+        response = await service.api.post(url, json={"decision": "edit", "args": args})
+        assert response.status_code == 400
+    response = await service.api.post(url, json={"decision": "edit", "args": {"body": "Short."}})
+    assert response.status_code == 200
+    await service.work(*AFTER_APPROVAL)
+    [email] = await service.sql("SELECT * FROM outbox")
+    assert (email["recipient"], email["body"]) == ("dana@example.com", "Short.")
+
+
+async def test_a_delivery_too_many_changes_nothing(service):
+    run_id, approval = await _until_approval(service)
+    service.queue.append(UUID(run_id))
+    assert await service.work() == "waiting"  # the model isn't asked anything
+    await service.api.post(f"/approvals/{approval['id']}", json={"decision": "approve"})
+    service.queue.append(UUID(run_id))
+    assert await service.work(*AFTER_APPROVAL) == "completed"
+    assert await service.work() == "completed"
+    assert len(await service.sql("SELECT * FROM outbox")) == 1
+
+
+async def test_a_failed_run_carries_on_where_it_stopped(service):
+    class OutOfQuota(ScriptedModel):
+        async def chat(self, messages, tools):
+            if not self.replies:
+                raise GatewayError("LLM gateway: slow down")
+            return await super().chat(messages, tools)
+
+    run_id = await service.start()
+    assert await service.work(model=OutOfQuota(*UNTIL_APPROVAL[:3])) == "failed"
+    assert (await service.get(f"/runs/{run_id}"))["error"] == "LLM gateway: slow down"
+    service.queue.append(UUID(run_id))
+    assert await service.work(*UNTIL_APPROVAL[3:]) == "waiting"
+    assert len(service.search.questions) == 1
+
+
+async def test_limits_count_across_workers(service):
+    _, approval = await _until_approval(service)
+    await service.api.post(f"/approvals/{approval['id']}", json={"decision": "approve"})
+    assert await service.work(*AFTER_APPROVAL, tokens=800) == "stopped"
+
+
+async def test_a_run_can_be_replayed_from_its_audit_trail(service):
+    run_id, approval = await _until_approval(service)
+    body = {"decision": "edit", "args": {"body": "Short."}}
+    await service.api.post(f"/approvals/{approval['id']}", json=body)
+    await service.work(*AFTER_APPROVAL)
+    async with open_store(service.settings) as (_, store):
+        run = await store.run(UUID(run_id))
+        steps = await store.steps(UUID(run_id))
+    assert await replay(run, steps, service.settings) == run["output"]
+    # A trail that was tampered with doesn't pass.
+    search_step = next(s for s in steps if s["payload_json"].get("tool") == "rag_search")
+    search_step["payload_json"]["result"]["answer"] = "$900 a night [1]."
+    with pytest.raises(Mismatch):
+        await replay(run, steps, service.settings)
+
+
+async def test_bad_requests(service):
+    assert (await service.api.post("/runs", json={"message": "  "})).status_code == 422
+    unknown = "00000000-0000-0000-0000-000000000000"
+    assert (await service.api.get(f"/runs/{unknown}")).status_code == 404
+    response = await service.api.post(f"/approvals/{unknown}", json={"decision": "approve"})
+    assert response.status_code == 404
+
+
+async def test_seeded_tickets_can_be_read(service):
+    run_id = await service.start("What is ticket 1002 about?")
+    await service.work(
+        calls(("research", {"questions": ["Ticket 1002"]})),
+        calls(("ticket_lookup", {"ticket_id": 1002})),
+        says("A lost receipt."),
+        calls(("finish", {"answer": "A lost receipt."})),
+        says("nothing"),
+    )
+    run = await service.get(f"/runs/{run_id}")
+    lookup = next(s for s in run["steps"] if s["payload"].get("tool") == "ticket_lookup")
+    assert lookup["payload"]["result"]["requester"] == "lee@example.com"
