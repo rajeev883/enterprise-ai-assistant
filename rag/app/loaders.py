@@ -9,6 +9,7 @@ from typing import Any
 
 import yaml
 from bs4 import BeautifulSoup, Tag
+from bs4.element import PreformattedString
 from markdown_it import MarkdownIt
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
@@ -103,7 +104,8 @@ def _plain(text: str) -> str:
 # --- HTML ---
 
 _BOILERPLATE = (
-    "script, style, noscript, template, svg, nav, header, footer, aside, form, button, iframe"
+    "script, style, noscript, template, svg, nav, header, footer, aside, form, button, iframe, "
+    "[class*=page-meta]"  # Hugo's "Last modified ... edit this page" footer
 )
 _HEADINGS = ("h1", "h2", "h3", "h4", "h5", "h6")
 _TEXT_BLOCKS = ("p", "ul", "ol", "table", "pre", "blockquote", "dl", "figcaption", "summary")
@@ -134,7 +136,8 @@ def _load_html(raw: RawDocument) -> Loaded:
         loose: list[str] = []  # text that sits directly in a <div>
         for child in node.children:
             if not isinstance(child, Tag):
-                loose.append(str(child))
+                if not isinstance(child, PreformattedString):  # comments and the like
+                    loose.append(str(child))
                 continue
             has_blocks = child.find([*_HEADINGS, *_TEXT_BLOCKS, "div", "section"]) is not None
             if child.name not in (*_HEADINGS, *_TEXT_BLOCKS) and not has_blocks:

@@ -21,7 +21,7 @@ class Settings:
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     reranker_model: str = "cross-encoder/ms-marco-MiniLM-L6-v2"
     chunks: ChunkSettings = ChunkSettings()
-    passages: int = 6  # how many reranked passages the answer may use
+    passages: int = 8  # how many reranked passages the answer may use
     log_level: str = "INFO"
 
     @classmethod

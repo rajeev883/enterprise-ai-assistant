@@ -1,3 +1,98 @@
 # RAG service
 
-Not built yet. Spec Section 5: ingestion, hybrid search, reranking, cited answers. Its model calls will go through the gateway.
+Answers questions from company documents and cites the passage behind each
+sentence. If the documents don't have the answer, it says so.
+
+```
+question -> dense search (ChromaDB) --+
+                                      +-> rank fusion -> reranker -> best 8 passages
+question -> keyword search (BM25) ----+                                    |
+                                                                           v
+                 answer <- unsupported sentences removed <- check <- LLM draft
+```
+
+The embedding model and the reranker run locally on the CPU. The draft and the
+check go through the [LLM gateway](../gateway/).
+
+## Run it
+
+Set up the gateway and create a team key first, as in the
+[main README](../README.md#quick-start). Put the key in `.env` as
+`GATEWAY_API_KEY`, then:
+
+```
+docker compose --profile rag up -d --build --wait
+```
+
+The first build downloads about 1 GB. Then download the example documents, 189
+pages of GitLab's public handbook, and index them:
+
+```
+docker compose exec rag python -m eval.fetch_corpus
+```
+
+Ask something at <http://localhost:8001/docs>: open `POST /ask`, click **Try it
+out** and send `{"question": "How much can I spend per night on a hotel?"}`. Each
+citation in the reply has a `link`. Open it after `http://localhost:8001` to see
+the full passage.
+
+To see what each search method finds, without using an LLM:
+
+```
+docker compose exec rag python -m eval.search "How much can I spend on a hotel?"
+```
+
+## Endpoints
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /ingest` | Add or update Markdown, HTML and PDF files. The file name identifies the document |
+| `POST /ask` | Question in, checked answer with citations out |
+| `GET /sources/{id}` | The full passage behind a citation |
+| `GET /health` | Liveness, and how many passages are indexed |
+| `GET /metrics` | Prometheus metrics: the time each stage takes, and answers by confidence |
+
+`confidence` in an answer is `high` if every sentence passed the check, `low` if
+some were removed or part of the question isn't covered, and `none` if the
+documents don't have the answer.
+
+## Measure it
+
+```
+docker compose exec rag python -m eval.run retrieval
+docker compose exec rag python -m eval.run answers
+```
+
+The first compares the search methods and calls no LLM. The second asks all 40
+questions, using up to three LLM calls each. It waits when a rate limit is
+reached. If a daily limit stops it, run it again the next day and it carries on
+where it stopped. [Results and method](../docs/rag-eval.md).
+
+## Files
+
+| Path | Contents |
+|---|---|
+| `app/loaders.py` | Reads Markdown, HTML and PDF |
+| `app/chunking.py` | Splits documents into passages |
+| `app/ingest.py` | Skips unchanged documents, embeds and indexes the rest |
+| `app/store.py` | The ChromaDB and BM25 indexes |
+| `app/retrieval.py` | Search, rank fusion and reranking |
+| `app/answer.py` | The prompt, and the check of every citation |
+| `eval/` | Document list, questions and the eval |
+
+The reasoning is in [docs/rag-design.md](../docs/rag-design.md).
+
+## Development
+
+```
+cd rag
+python -m venv .venv
+.venv\Scripts\activate          # macOS and Linux: source .venv/bin/activate
+pip install -r requirements-dev.txt
+pytest
+ruff check . && mypy
+```
+
+The tests use small stand-ins for the models and the gateway, so they need no
+downloads or keys. The end-to-end tests need Postgres and are skipped unless
+`TEST_DATABASE_URL` is set, as described in the main README.

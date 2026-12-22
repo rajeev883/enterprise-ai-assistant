@@ -43,11 +43,13 @@ def test_html_drops_navigation_and_keeps_structure() -> None:
         "leave.html",
         """<html><head><title>Leave | Site</title>
         <meta property="article:modified_time" content="2026-02-03T10:00:00Z"></head><body>
-        <nav><a href="/">Home</a></nav><main><h1>Leave</h1><div>Loose <b>text</b> here.</div>
+        <nav><a href="/">Home</a></nav><main><!-- lint off -->
+        <h1>Leave</h1><div>Loose <b>text</b> here.</div>
         <aside>On this page</aside><h2>Sick leave<a href="#sick">#</a></h2>
         <ul><li>Tell your manager<ul><li>by <a>chat</a>.</li></ul></li></ul>
         <table><tr><th>Country</th><th>Days</th></tr><tr><td>India</td><td>12</td></tr></table>
-        <script>track()</script></main><footer>Copyright</footer></body></html>""",
+        <div class="td-page-meta">Last modified today</div><script>track()</script></main>
+        <footer>Copyright</footer></body></html>""",
     )
     assert (document.title, document.last_updated) == ("Leave", "2026-02-03")
     assert [(b.section, b.text) for b in document.blocks] == [

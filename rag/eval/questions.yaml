@@ -1,4 +1,4 @@
-# The eval set: 32 questions the documents answer, and 8 they don't.
+# The eval set: 42 questions the documents answer, and 8 they don't.
 #
 # evidence: a phrase copied from the passage that holds the answer. A retrieved
 # passage counts as relevant if it contains the phrase, so the same questions work
@@ -36,6 +36,26 @@
   answer: No. Don't buy the Collision Damage Waiver in the US or Canada, because GitLab already has cover for damage to rented vehicles.
   source: finance/expenses.md
   evidence: ["Do Not purchase the Collision Damage Waiver offered at the rental counter"]
+- id: tall-traveller
+  question: I'm over two metres tall. Can I get a bigger seat on the plane?
+  answer: Yes, one class of upgrade is allowed with manager approval for people over 6'5" (2 m).
+  source: finance/expenses.md
+  evidence: ["One class of upgrade is permitted with Manager approval"]
+- id: silent-approver
+  question: What happens if my manager never responds to my flight approval request?
+  answer: After 24 hours without a decision, the booking is accepted automatically.
+  source: finance/expenses.md
+  evidence: ["After 24 hours without any manual action"]
+- id: petrol-cap
+  question: What's the daily cap on petrol for a hire car?
+  answer: $300 per day.
+  source: finance/expenses.md
+  evidence: ["Fuel at $300 limit per day"]
+- id: team-dinner-card
+  question: How much per head can I put on the company card for a team dinner?
+  answer: Up to $100 per person, for up to 20 people.
+  source: finance/accounts-payable/corp-credit-cards.md
+  evidence: ["Team meals of up to 20 people which should not exceed $100 per person"]
 - id: lost-card-receipt
   question: What do I do if I lost the receipt for something I bought with the corporate card?
   answer: Complete a Missing Receipt Affidavit and attach it to the expense as a PDF.
@@ -68,11 +88,26 @@
   answer: Up to 25 paid sick days in a rolling 12-month period.
   source: people-group/time-off-and-absence/time-off-types.md
   evidence: ["may use up to 25 paid sick days"]
+- id: doctors-note
+  question: I've been ill for four days. Do I need a doctor's letter?
+  answer: No. Absences shorter than 6 consecutive days need no sick note, unless local law says otherwise.
+  source: people-group/time-off-and-absence/time-off-types.md
+  evidence: ["If your absence is less than 6 consecutive days, then you do not need to provide a sick note"]
+- id: birth-proof
+  question: How quickly must I send proof that my baby was born?
+  answer: Within 15 calendar days from the start of the leave.
+  source: people-group/time-off-and-absence/leave-types.md
+  evidence: ["within 15 calendar days from the start of your leave"]
+- id: wipe-laptop
+  question: Should I erase my computer myself before my last day?
+  answer: No, never. An IT Ops team member must wipe the laptop.
+  source: people-group/offboarding/faq.md
+  evidence: ["should you be wiping your own laptop"]
 - id: new-parent
   question: How long is paid leave when you adopt a child?
   answer: 16 weeks of paid parental leave, which covers adoption as well as birth.
   source: people-group/time-off-and-absence/leave-types.md
-  evidence: ["GitLab provides 16 weeks of paid Parental Leave", "16-week paid Parental Leave"]
+  evidence: ["GitLab provides 16 weeks of paid Parental Leave", "16-week paid Parental Leave", "16 weeks of paid leave to bond with your new family member"]
 - id: interim-manager-pay
   question: What extra pay do I get for temporarily filling in as a manager?
   answer: An interim bonus of 10% of base salary for the days in the interim role, or the standard $1,000 discretionary bonus if that is greater.
@@ -87,7 +122,9 @@
   question: If I quit, how long do I have to buy my vested stock options?
   answer: 90 days after termination.
   source: total-rewards/stock-options.md
-  evidence: ["they have 90 days post termination to exercise their vested options"]
+  evidence:
+    - "they have 90 days post termination to exercise their vested options"
+    - "you have a three month window to exercise your vested options"
 - id: espp-discount
   question: How much cheaper are company shares through the employee purchase plan?
   answer: 15% below the fair market value.
@@ -108,6 +145,11 @@
   answer: The manager and a VP, because the cost is between $1,000.01 and $10,000.
   source: people-group/learning-and-development/growth-and-development/_index.md
   evidence: ["Manager + VP approval: $1,000.01 - $10,000"]
+- id: training-part-time
+  question: Can part-time staff use the training budget?
+  answer: No. Applicants must be full-time employees who meet performance expectations and aren't on leave.
+  source: people-group/learning-and-development/growth-and-development/_index.md
+  evidence: ["applicants must be full-time GitLab employees"]
 - id: working-abroad
   question: How many days a year may I work from a country other than my home one?
   answer: A maximum of 183 days in a calendar year.
@@ -117,11 +159,11 @@
     - "permitted to reside and work from any country with considerations for a maximum of 183 days"
 
 # --- Legal ---
-- id: official-gift
-  question: What's the most we can spend on a meal for someone who works for the US government?
-  answer: $20 USD per person per event, and $50 USD per official in a calendar year.
+- id: prospect-incentives
+  question: How many promotional gifts may one ordinary sales prospect get from us in a year?
+  answer: At most 3 per person per calendar year for standard prospects, up to $25 each and $75 in total.
   source: legal/policies/gifts-contributions.md
-  evidence: ["provided to a U.S. government official cannot exceed $20 USD"]
+  evidence: ["Maximum $75 USD total per person per calendar year"]
 - id: ex-inventor
   question: Do former employees qualify for patent awards?
   answer: No. Inventors must be current team members to take part and to receive patent awards.
@@ -156,6 +198,16 @@
   answer: 30 days.
   source: security/policies_and_standards/token-management-standard.html
   evidence: ["Personal Access Tokens - 30 days"]
+- id: deploy-key-lifetime
+  question: When does a deploy key have to expire?
+  answer: Within 72 hours.
+  source: security/policies_and_standards/token-management-standard.html
+  evidence: ["Deploy keys – 72 hours"]
+- id: usb-stick
+  question: Is it OK to carry confidential files on a USB stick?
+  answer: No. Sensitive data should not be stored on removable storage such as USB drives.
+  source: security/policies_and_standards/physical-security-standard-for-company-assets.html
+  evidence: ["Sensitive data should not be stored on removable storage devices"]
 - id: password-length
   question: How long does my password have to be?
   answer: At least 12 characters.

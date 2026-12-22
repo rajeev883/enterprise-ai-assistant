@@ -21,6 +21,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+import asyncpg
 import chromadb
 import httpx
 from chromadb.config import Settings as ChromaSettings
@@ -92,6 +93,7 @@ def measure_retrieval(
         ranks.append(first_relevant_rank([passage.chunk for passage in passages], question))
     return {
         "recall_at_5": round(recall_at(ranks, 5), 3),
+        "recall_at_8": round(recall_at(ranks, 8), 3),
         "mrr": round(mean_reciprocal_rank(ranks), 3),
         "median_ms": round(statistics.median(seconds) * 1000),
         "ranks": {question.id: rank for question, rank in zip(questions, ranks, strict=True)},
@@ -142,20 +144,25 @@ def retrieval_table(rows: Sequence[dict[str, Any]]) -> str:
         "hybrid_rerank": "Hybrid + rerank",
     }
     lines = [
-        "| Chunking | Search | Recall@5 | MRR@10 | Median time |",
-        "|---|---|---|---|---|",
+        "| Chunking | Search | Recall@5 | Recall@8 | MRR@10 | Median time |",
+        "|---|---|---|---|---|---|",
     ]
     for row in rows:
         reranker = f" ({row['reranker'].split('/')[-1]})" if row["reranker"] else ""
         lines.append(
             f"| {row['chunking']} | {names[row['mode']]}{reranker} | {row['recall_at_5']:.3f} "
-            f"| {row['mrr']:.3f} | {row['median_ms']} ms |"
+            f"| {row['recall_at_8']:.3f} | {row['mrr']:.3f} | {row['median_ms']} ms |"
         )
     return "\n".join(lines)
 
 
 async def run_answers(
-    settings: Settings, answer_model: str, judge_model: str, limit: int | None, out: Path
+    settings: Settings,
+    answer_model: str,
+    judge_model: str,
+    limit: int | None,
+    only: list[str] | None,
+    out: Path,
 ) -> None:
     embedder = LocalEmbedder(settings.embedding_model)
     chroma = await asyncio.to_thread(
@@ -172,7 +179,13 @@ async def run_answers(
     progress = out / f"answers-{label}.jsonl"
     done = read_progress(progress)
     questions = load_questions()
-    todo = [question for question in questions if question.id not in done][:limit]
+    if only and (unknown := set(only) - {question.id for question in questions}):
+        sys.exit(f"No such question: {', '.join(sorted(unknown))}")
+    todo = [
+        question
+        for question in questions
+        if question.id not in done and (not only or question.id in only)
+    ][:limit]
     print(f"{len(done)} of {len(questions)} questions already done")
 
     async with httpx.AsyncClient(timeout=httpx.Timeout(600, connect=5)) as client:
@@ -317,7 +330,8 @@ async def save_to_postgres(
         async with await db.open_pool(settings.database_url) as pool:
             await db.migrate(pool)
             await db.save_eval(pool, kind, config, metrics)
-    except OSError as exc:
+    except (OSError, asyncpg.PostgresError) as exc:
+        # The JSON file is already written, so a missing database loses nothing.
         print(f"Not saved to Postgres: {exc}")
 
 
@@ -332,6 +346,7 @@ def main() -> None:
     answers = commands.add_parser("answers")
     answers.add_argument("--answer-model", default=settings.answer_model)
     answers.add_argument("--judge-model", default="smart")
+    answers.add_argument("--only", nargs="+", metavar="ID", help="ask only these questions")
     answers.add_argument("--limit", type=int, help="stop after this many questions")
     for command in (retrieval, answers):
         command.add_argument("--out", type=Path, default=settings.index_dir / "eval")
@@ -345,6 +360,7 @@ def main() -> None:
                 arguments.answer_model,
                 arguments.judge_model,
                 arguments.limit,
+                arguments.only,
                 arguments.out,
             )
         )
