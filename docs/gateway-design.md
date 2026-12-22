@@ -50,7 +50,7 @@ failed, it gets a 502 `all_providers_failed` that lists each reason.
 | Provider failure | Gateway response |
 |---|---|
 | 400, 413, 422 | 400 |
-| 401, 403, 404 (bad key or model name) | 502 `provider_misconfigured` |
+| 401, 402, 403, 404 (bad key, no credit or wrong model name) | 502 `provider_misconfigured` |
 | 429 | 429, with the provider's `Retry-After` |
 | 5xx, connection error, cut-off response | 502 `provider_unavailable` |
 | Timeout | 504 `provider_timeout` |
@@ -68,8 +68,12 @@ doesn't. It does separate two kinds:
 
 - **400, 413, 422:** the caller's request is wrong. Every provider would refuse
   it, so the error goes straight back.
-- **401, 403, 404, 429 and the rest:** the gateway's key, model name or quota is
-  the problem, with this provider only. The next provider can still answer.
+- **401, 402, 403, 404, 429 and the rest:** the gateway's key, credit, model name
+  or quota is the problem, with this provider only. The next provider can still
+  answer.
+
+Anthropic reports an account without credit as a 400, so its adapter recognises
+that message and treats it as a 402.
 
 The delay before a retry is random between zero and a limit that doubles each
 time ("full jitter"). Without the randomness, all the callers that failed

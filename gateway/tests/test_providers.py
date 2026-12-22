@@ -180,6 +180,24 @@ async def test_refused_credentials_do_not_leak_the_provider_message(client_for, 
     assert "sk-abc123" not in caught.value.message
 
 
+@pytest.mark.parametrize(
+    ("message", "status"),
+    [
+        ("Your credit balance is too low to access the Anthropic API. Please go to Plans", 402),
+        ("messages: at least one message is required", 400),
+    ],
+)
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_anthropic_without_credit_is_not_the_callers_fault(
+    message, status, streaming, client_for, request_
+):
+    body = {"type": "error", "error": {"type": "invalid_request_error", "message": message}}
+    client = client_for(lambda _: httpx.Response(400, json=body))
+    with pytest.raises(ProviderRejected) as caught:
+        await _call(make("anthropic", client), request_, streaming)
+    assert caught.value.status == status
+
+
 async def _sent(name, client_for, request):
     seen = []
 

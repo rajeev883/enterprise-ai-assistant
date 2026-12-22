@@ -88,7 +88,7 @@ async def test_fails_over_once_the_attempts_run_out(redis):
     assert harness.calls == {"first": 3, "second": 1}
 
 
-@pytest.mark.parametrize("status", [401, 403, 404, 429])
+@pytest.mark.parametrize("status", [401, 402, 403, 404, 429])
 async def test_gateway_side_4xx_moves_on_without_a_retry(redis, status):
     harness = Harness(redis, first=[status])
     assert await harness.served_by() == "second"

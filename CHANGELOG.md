@@ -23,4 +23,6 @@
 
 - The gateway no longer slows to a crawl near 100 requests a second, and allows
   1,000 provider calls at once instead of 100.
+- An Anthropic account without credit now fails over to the next provider. Its 400
+  used to be returned to the caller.
 - A burst of requests no longer skips rate limits by using up the Redis connections.

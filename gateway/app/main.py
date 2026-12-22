@@ -365,7 +365,7 @@ async def _on_provider_error(_: Request, exc: Exception) -> JSONResponse:
                 status_code=400,
             )
         else:
-            # 401, 403 and 404 mean the gateway's key or model name is wrong.
+            # The gateway's key, credit or model name is the problem.
             # Passing on a 401 would tell callers that *their* key is bad.
             code = "provider_misconfigured"
     return JSONResponse(

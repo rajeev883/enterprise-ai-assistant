@@ -141,7 +141,7 @@ changes its prices, then restart the gateway.
 | What happens | What the gateway does |
 |---|---|
 | Timeout, connection error or 5xx | Retries with a random, growing delay, then moves to the next provider |
-| Bad key, unknown model or rate limit | Moves to the next provider without a retry |
+| Bad key, no credit, unknown model or rate limit | Moves to the next provider without a retry |
 | The request itself is invalid (400) | Returns the error, because every provider would refuse it |
 | 5 failures in a row | Skips that provider for 30 seconds, then sends one test request |
 | Failure after the answer has started | Sends an error event in the stream |
