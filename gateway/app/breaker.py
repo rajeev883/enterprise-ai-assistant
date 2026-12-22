@@ -37,6 +37,16 @@ return 0
 """
 )
 
+_STATE = (
+    _NOW_MS
+    + """
+local open_until = tonumber(redis.call('HGET', KEYS[1], 'open_until'))
+if not open_until then return 0 end
+if now < open_until then return 2 end
+return 1
+"""
+)
+
 # KEYS: circuit, probe. ARGV: failure threshold, cool-down. Returns 1 if now open.
 _RECORD_FAILURE = (
     _NOW_MS
@@ -85,6 +95,10 @@ class CircuitBreaker:
             await self._redis.delete(*_keys(provider))
         except RedisError as exc:
             _log_redis_down(exc)
+
+    async def state(self, provider: str) -> int:
+        """0 closed, 1 half-open, 2 open."""
+        return await self._run(_STATE, provider, default=0)
 
     async def _run(self, script: str, provider: str, *args: int, default: int) -> int:
         try:

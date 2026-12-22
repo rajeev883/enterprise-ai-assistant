@@ -11,6 +11,7 @@ For each target in the alias's chain:
 import asyncio
 import logging
 import random
+import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import aclosing
 from dataclasses import dataclass, replace
@@ -65,6 +66,7 @@ class Route:
     target: Target
     is_fallback: bool = False
     dropped_params: tuple[str, ...] = ()
+    provider_seconds: float = 0.0  # spent waiting on providers, failed attempts included
 
 
 class Router:
@@ -155,6 +157,16 @@ class Router:
         call: Callable[[Route, CompletionRequest], Awaitable[T]],
     ) -> tuple[Route, T]:
         errors: list[ProviderError] = []
+        waited = 0.0
+
+        async def timed_call(route: Route, prepared: CompletionRequest) -> T:
+            nonlocal waited
+            start = time.monotonic()
+            try:
+                return await call(route, prepared)
+            finally:
+                waited += time.monotonic() - start
+
         for route in self.chain(alias):
             name = route.provider.name
             if not await self._breaker.allow(name):
@@ -162,7 +174,7 @@ class Router:
                 continue
             route, prepared = _fit_to_target(route, request)
             try:
-                result = await self._with_retries(name, partial(call, route, prepared))
+                result = await self._with_retries(name, partial(timed_call, route, prepared))
             except ProviderRejected as exc:
                 if exc.status in CALLER_ERRORS:
                     raise
@@ -173,7 +185,7 @@ class Router:
                 logger.info(
                     "served: alias=%s provider=%s fallback=%s", alias, name, route.is_fallback
                 )
-                return route, result
+                return replace(route, provider_seconds=waited), result
         if not errors:
             raise AllCircuitsOpen(alias)
         # One failure keeps its own status, such as 429 with Retry-After.

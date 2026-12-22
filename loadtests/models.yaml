@@ -1,0 +1,19 @@
+# The load test's gateway config: two mock providers, "primary" and "backup".
+routing:
+  max_attempts: 2
+  retry_base_seconds: 0.5
+  breaker_failure_threshold: 5
+  breaker_cooldown_seconds: 30
+
+providers:
+  primary: {type: openai, base_url: http://primary:9000}
+  backup: {type: openai, base_url: http://backup:9000}
+
+aliases:
+  smart:
+    - {provider: primary, model: mock}
+    - {provider: backup, model: mock}
+
+prices_per_1m_usd:
+  primary: {mock: {input: 2, output: 10}}
+  backup: {mock: {input: 2, output: 10}}

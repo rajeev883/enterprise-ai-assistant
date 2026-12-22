@@ -1,0 +1,74 @@
+# A separate stack with its own throwaway database, so a load test never touches
+# your real teams or usage. It calls no real provider and costs nothing.
+name: gateway-loadtest
+
+x-mock: &mock
+  build: ../gateway
+  command: uvicorn mock_provider:app --host 0.0.0.0 --port 9000 --log-level warning
+  volumes: ["./mock_provider.py:/srv/mock_provider.py:ro"]
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9000/health', timeout=2)"]
+    interval: 2s
+    timeout: 3s
+    retries: 10
+
+services:
+  primary: *mock
+  backup: *mock
+
+  postgres:
+    image: postgres:18-alpine
+    environment: {POSTGRES_PASSWORD: loadtest}
+    tmpfs: ["/var/lib/postgresql"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    image: redis:8-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 10
+
+  gateway:
+    build: ../gateway
+    environment:
+      ADMIN_API_KEY: loadtest
+      DATABASE_URL: postgresql://postgres:loadtest@postgres:5432/postgres
+      REDIS_URL: redis://redis:6379/0
+      LOG_LEVEL: WARNING
+    volumes: ["./models.yaml:/srv/config/models.yaml:ro"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      primary: {condition: service_healthy}
+      backup: {condition: service_healthy}
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    volumes: ["../observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/gateway.json
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    ports: ["127.0.0.1:3001:3000"]
+    volumes:
+      - ../observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+
+  k6:
+    profiles: ["run"]
+    image: grafana/k6:2.4.0
+    command: run /k6_gateway.js
+    environment:
+      RATE: ${RATE:-50}
+      DURATION: ${DURATION:-60}
+      KILL_PRIMARY_AT: ${KILL_PRIMARY_AT:-}
+    volumes: ["./k6_gateway.js:/k6_gateway.js:ro"]

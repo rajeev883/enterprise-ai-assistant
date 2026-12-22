@@ -15,4 +15,14 @@
 - Gateway requirements 4 to 6, 10 and 11: team API keys stored as hashes, monthly
   budgets, per-team request and token rate limits, a usage log with cost and
   latency, and admin endpoints. **The `/v1` endpoints now need a team's key.**
+- Prometheus metrics at `/metrics`, a Grafana dashboard, and a k6 load test that
+  can kill the main provider mid-run. Results are in `loadtests/README.md`.
 - CI that runs ruff, mypy and the tests.
+
+### Fixed
+
+- The gateway no longer slows to a crawl near 100 requests a second, and allows
+  1,000 provider calls at once instead of 100.
+- An Anthropic account without credit now fails over to the next provider. Its 400
+  used to be returned to the caller.
+- A burst of requests no longer skips rate limits by using up the Redis connections.

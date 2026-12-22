@@ -15,11 +15,12 @@ import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from redis.asyncio import Redis
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+from redis.asyncio import BlockingConnectionPool, Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 
-from app import admin
+from app import admin, telemetry
 from app.auth import AdminDisabled, InvalidAdminKey, InvalidApiKey, Team, require_team
 from app.breaker import CircuitBreaker
 from app.budgets import BudgetExceeded, UsageRecord, check_budget, estimate_input_tokens
@@ -66,11 +67,19 @@ def create_app(
         # One shared client keeps provider connections open between requests.
         async with (
             await open_pool(settings) as pool,
-            httpx.AsyncClient(timeout=httpx.Timeout(read_timeout, connect=5)) as client,
+            httpx.AsyncClient(
+                timeout=httpx.Timeout(read_timeout, connect=5),
+                # An LLM call holds its connection for seconds, so httpx's default
+                # of 100 connections would cap the gateway at 10 requests a second
+                # for 10 s answers. Few idle ones are kept, because the pool checks
+                # each of them on every request, which is slow with hundreds.
+                limits=httpx.Limits(max_connections=1000, max_keepalive_connections=20),
+            ) as client,
         ):
             await migrate(pool)
             await sync_prices(pool, gateway_config)
             app.state.pool = pool
+            app.state.breaker = breaker
             app.state.limiter = RateLimiter(redis_client)
             app.state.admin_key = settings.get("ADMIN_API_KEY", "").strip()
             app.state.router = Router(gateway_config, client, settings, breaker)
@@ -81,6 +90,7 @@ def create_app(
 
     app = FastAPI(title="LLM gateway", lifespan=lifespan)
     app.add_api_route("/health", health, methods=["GET"])
+    app.add_api_route("/metrics", metrics, methods=["GET"], include_in_schema=False)
     app.add_api_route(
         "/v1/models", list_models, methods=["GET"], dependencies=[Depends(require_team)]
     )
@@ -108,17 +118,28 @@ def create_app(
 def _connect_redis(settings: Mapping[str, str]) -> Redis:
     # Short timeouts and no retries: if Redis is down, requests should carry on
     # without it instead of waiting for it.
-    return Redis.from_url(
+    # The blocking pool makes a burst of requests queue briefly for a connection.
+    # The default pool raises an error, which would skip their rate limits.
+    pool = BlockingConnectionPool.from_url(
         settings.get("REDIS_URL") or "redis://localhost:6379/0",
+        max_connections=50,
+        timeout=0.5,
         socket_connect_timeout=0.5,
         socket_timeout=0.5,
         retry=Retry(NoBackoff(), 0),
     )
+    return Redis.from_pool(pool)
 
 
 async def health(request: Request) -> dict[str, Any]:
     """Liveness only: it does not call the providers."""
     return {"status": "ok", "configured_providers": request.app.state.router.configured_providers}
+
+
+async def metrics(request: Request) -> Response:
+    state = request.app.state
+    await telemetry.refresh_circuit_state(state.breaker, state.router.configured_providers)
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
 async def list_models(request: Request) -> dict[str, Any]:
@@ -139,9 +160,16 @@ async def chat_completions(body: ChatCompletionRequest, request: Request, caller
     estimate = estimate_input_tokens(internal)
 
     router.chain(body.model)  # an unknown alias shouldn't use up the rate limit
-    await check_budget(state.pool, caller)
-    await state.limiter.take(caller.team_id, caller.rpm_limit, caller.tpm_limit, estimate)
     record = UsageRecord(caller, body.model, estimate)
+    try:
+        await check_budget(state.pool, caller)
+        await state.limiter.take(caller.team_id, caller.rpm_limit, caller.tpm_limit, estimate)
+    except BudgetExceeded:
+        telemetry.observe_refusal(caller, "budget_exceeded")
+        raise
+    except RateLimited:
+        telemetry.observe_refusal(caller, "rate_limited")
+        raise
     completion_id = f"chatcmpl-{uuid.uuid4().hex}"
     created = int(time.time())
 
@@ -228,12 +256,15 @@ async def _finish(record: UsageRecord, pool: Pool, limiter: RateLimiter) -> None
             record.estimated_input_tokens,
             usage.input_tokens + usage.output_tokens,
         )
+    telemetry.observe_request(record, time.monotonic() - record.started)
 
 
 def _route_headers(route: Route) -> dict[str, str]:
     headers = {
         "x-gateway-provider": route.provider.name,
         "x-gateway-fallback": "true" if route.is_fallback else "false",
+        # Lets a caller, or the load test, work out what the gateway itself added.
+        "x-gateway-provider-ms": f"{route.provider_seconds * 1000:.1f}",
     }
     if route.dropped_params:
         headers["x-gateway-dropped-params"] = ",".join(route.dropped_params)
@@ -334,7 +365,7 @@ async def _on_provider_error(_: Request, exc: Exception) -> JSONResponse:
                 status_code=400,
             )
         else:
-            # 401, 403 and 404 mean the gateway's key or model name is wrong.
+            # The gateway's key, credit or model name is the problem.
             # Passing on a 401 would tell callers that *their* key is bad.
             code = "provider_misconfigured"
     return JSONResponse(

@@ -50,7 +50,7 @@ failed, it gets a 502 `all_providers_failed` that lists each reason.
 | Provider failure | Gateway response |
 |---|---|
 | 400, 413, 422 | 400 |
-| 401, 403, 404 (bad key or model name) | 502 `provider_misconfigured` |
+| 401, 402, 403, 404 (bad key, no credit or wrong model name) | 502 `provider_misconfigured` |
 | 429 | 429, with the provider's `Retry-After` |
 | 5xx, connection error, cut-off response | 502 `provider_unavailable` |
 | Timeout | 504 `provider_timeout` |
@@ -68,8 +68,12 @@ doesn't. It does separate two kinds:
 
 - **400, 413, 422:** the caller's request is wrong. Every provider would refuse
   it, so the error goes straight back.
-- **401, 403, 404, 429 and the rest:** the gateway's key, model name or quota is
-  the problem, with this provider only. The next provider can still answer.
+- **401, 402, 403, 404, 429 and the rest:** the gateway's key, credit, model name
+  or quota is the problem, with this provider only. The next provider can still
+  answer.
+
+Anthropic reports an account without credit as a 400, so its adapter recognises
+that message and treats it as a 402.
 
 The delay before a retry is random between zero and a limit that doubles each
 time ("full jitter"). Without the randomness, all the callers that failed
@@ -148,4 +152,21 @@ to its size and then holds the average rate.
 Every request that passes the key, budget and rate checks gets a row in
 `usage_logs`, including ones that fail. Refused requests don't. Writing a row for
 each would let a runaway client load the database that the limits protect. They
-will be counted in the Prometheus metrics instead.
+are counted in the Prometheus metrics instead.
+
+## Metrics and the usage log do different jobs
+
+The usage log in Postgres is exact and is what budgets rely on. Prometheus
+metrics are cheap to query over time and drive the dashboard, but they reset when
+the gateway restarts, so nothing is billed from them.
+
+Metrics are labelled by team, provider and status, never by API key or request.
+Each distinct label value creates a new time series, and unbounded ones are a
+common way to overload Prometheus.
+
+The overhead metric leaves out the time spent waiting for providers. Total
+latency mostly shows how slow the model is. Overhead shows whether the gateway
+itself is the problem.
+
+Tracing with OpenTelemetry isn't in yet. It becomes useful once a request
+crosses several services, so it will come with the RAG and agent services.

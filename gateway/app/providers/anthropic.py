@@ -4,11 +4,14 @@ import json
 from collections.abc import AsyncIterator
 from typing import Any
 
+import httpx
+
 from app.providers.base import (
     CompletionRequest,
     CompletionResult,
     FinishReason,
     Provider,
+    ProviderRejected,
     ProviderUnavailable,
     StreamEnd,
     StreamEvent,
@@ -71,6 +74,16 @@ class AnthropicProvider(Provider):
         yield StreamEnd(
             _FINISH_REASONS.get(stop_reason, "stop"), Usage(input_tokens, output_tokens)
         )
+
+    def _raise_for_status(self, response: httpx.Response) -> None:
+        try:
+            super()._raise_for_status(response)
+        except ProviderRejected as exc:
+            # An account without credit gets a 400, as if the request were wrong.
+            # It is a billing problem, which another provider doesn't share.
+            if exc.status == 400 and "credit balance is too low" in exc.message:
+                exc.status = 402
+            raise
 
     def _headers(self) -> dict[str, str]:
         return {"x-api-key": self._api_key or "", "anthropic-version": API_VERSION}

@@ -50,10 +50,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sed "s/^ADMIN_API_KEY=$/ADMIN_API_KEY=ci-only/" .env.example > .env
-      - run: docker compose --profile gateway up -d --build --wait
+      - run: docker compose --profile gateway --profile observability up -d --build --wait
       - run: curl --fail --silent http://localhost:8000/health
       - name: Create a team
         run: >-
           curl --fail --silent http://localhost:8000/admin/teams
           -H "X-Admin-Key: ci-only" -H "Content-Type: application/json"
           -d '{"name": "ci", "monthly_budget_usd": 1}'
+      - name: Check that Grafana loaded the dashboard
+        run: >-
+          curl --fail --silent --show-error --output /dev/null
+          --retry 20 --retry-delay 2 --retry-all-errors
+          http://localhost:3000/api/dashboards/uid/llm-gateway

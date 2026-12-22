@@ -6,10 +6,24 @@ an agent system that asks a human before doing anything risky.
 
 | Layer | Status |
 |---|---|
-| [LLM gateway](gateway/) | In progress: OpenAI-compatible endpoint, three provider adapters, streaming, model aliases, failover, circuit breaker, team keys, budgets, rate limits and usage logs |
+| [LLM gateway](gateway/) | Working: OpenAI-compatible endpoint, three provider adapters, streaming, model aliases, failover, circuit breaker, team keys, budgets, rate limits, usage logs and a dashboard |
 | [RAG service](rag/) | Not started |
 | [Agent service](agents/) | Not started |
 | [UI](ui/) | Not started |
+
+## Gateway results
+
+| Test, at 50 requests a second | Success rate | Overhead p50 | Overhead p95 | Overhead p99 |
+|---|---|---|---|---|
+| Steady load | 100% of 3,001 | 5.3 ms | 8.0 ms | 10.6 ms |
+| Main provider killed mid-test | 100% of 3,001 | 5.2 ms | 8.2 ms | 11.7 ms |
+
+Overhead is the time the gateway adds to a provider's own response time. The
+providers were mocks that answer in 200 ms. Total latency was 208 ms at p50,
+211 ms at p95 and 214 ms at p99 under steady load. [How it was measured, and how
+to run it yourself](loadtests/README.md).
+
+![Dashboard while the main provider is killed: traffic moves to the backup](docs/images/gateway-dashboard.png)
 
 ## Quick start
 
@@ -71,10 +85,20 @@ docker compose exec ollama ollama pull llama3.2:1b
 python gateway/examples/chat.py "Say hello" local
 ```
 
+### Dashboard
+
+```
+docker compose --profile gateway --profile observability up -d --build --wait
+```
+
+Open <http://localhost:3000>. It shows traffic by provider, latency, cost per
+team, fallbacks and circuit breakers, and needs no login. It uses about 450 MB
+more memory. [More about it](observability/README.md).
+
 ### Stopping
 
 ```
-docker compose --profile gateway --profile ollama down
+docker compose --profile gateway --profile ollama --profile observability down
 ```
 
 Your data stays in Docker volumes. Adding `-v` deletes it.
@@ -86,6 +110,7 @@ Your data stays in Docker volumes. Adding `-v` deletes it.
 | `POST /v1/chat/completions` | OpenAI-compatible chat, with or without `stream` |
 | `GET /v1/models` | The aliases you can ask for |
 | `GET /health` | Liveness, and which providers have credentials. Needs no key |
+| `GET /metrics` | Prometheus metrics. Needs no key, so don't expose it publicly |
 | `POST /admin/teams` | Create a team with a budget and rate limits |
 | `PATCH /admin/teams/{id}` | Change a team's budget or limits |
 | `POST /admin/teams/{id}/keys` | Create an API key for a team |
@@ -116,7 +141,7 @@ changes its prices, then restart the gateway.
 | What happens | What the gateway does |
 |---|---|
 | Timeout, connection error or 5xx | Retries with a random, growing delay, then moves to the next provider |
-| Bad key, unknown model or rate limit | Moves to the next provider without a retry |
+| Bad key, no credit, unknown model or rate limit | Moves to the next provider without a retry |
 | The request itself is invalid (400) | Returns the error, because every provider would refuse it |
 | 5 failures in a row | Skips that provider for 30 seconds, then sends one test request |
 | Failure after the answer has started | Sends an error event in the stream |
