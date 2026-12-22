@@ -471,6 +471,21 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "groq"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9887ef"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "primary"
             },
             "properties": [
@@ -1146,6 +1161,21 @@
                 "value": {
                   "mode": "fixed",
                   "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "groq"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9887ef"
                 }
               }
             ]

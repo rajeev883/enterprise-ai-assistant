@@ -72,6 +72,10 @@ doesn't. It does separate two kinds:
   or quota is the problem, with this provider only. The next provider can still
   answer.
 
+Groq sends a 413 when one request needs more tokens than the account may use per
+minute (8,000 on its free tier). That is a quota, so the adapter treats it as a
+429 and the next provider gets the request.
+
 Anthropic reports an account without credit as a 400, so its adapter recognises
 that message and treats it as a 402.
 
