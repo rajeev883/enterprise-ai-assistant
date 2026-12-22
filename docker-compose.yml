@@ -74,6 +74,7 @@ services:
       GATEWAY_API_KEY: ${GATEWAY_API_KEY:-}
       ANSWER_MODEL: ${ANSWER_MODEL:-smart}
       VERIFY_MODEL: ${VERIFY_MODEL:-cheap}
+      RERANKER_MODEL: ${RERANKER_MODEL:-}
       CHROMA_HOST: chroma
       INDEX_DIR: /srv/data
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -133,6 +134,9 @@ services:
   ollama:
     profiles: ["ollama"]
     image: ollama/ollama
+    environment:
+      # The default of 4096 tokens cuts off the RAG service's longer prompts.
+      OLLAMA_CONTEXT_LENGTH: "8192"
     ports: ["127.0.0.1:11434:11434"]
     volumes: ["ollama_data:/root/.ollama"]
     mem_limit: 3g

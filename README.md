@@ -36,6 +36,19 @@ to run it yourself](loadtests/README.md).
 
 ![Dashboard while the main provider is killed: traffic moves to the backup](docs/images/gateway-dashboard.png)
 
+## RAG results
+
+How often the right passage is in the top 5, on 42 questions about 189 documents:
+
+| Search | Recall@5 | MRR@10 |
+|---|---|---|
+| Dense only | 0.690 | 0.499 |
+| BM25 only | 0.548 | 0.382 |
+| Hybrid | 0.762 | 0.481 |
+| **Hybrid + rerank** | **0.810** | **0.662** |
+
+[Method, chunking comparison and what it still misses](docs/rag-eval.md).
+
 ## Quick start
 
 You need Docker Desktop. The commands work in PowerShell, macOS and Linux.
