@@ -21,6 +21,11 @@
   Gemini comes first for `smart` and Groq for `cheap`, and each backs up the other.
 - Tool calling in the gateway, for all providers and for streams. Aliases skip
   models that can't use tools. Answers carry their cost in `x-gateway-cost-usd`.
+- The agent service: a supervisor with research, writing, review and action agents,
+  built as a LangGraph graph on a hand-written agent loop. Emails and ticket changes
+  wait for a person, and runs resume from their last checkpoint. It has memory, a
+  Celery worker, an audit trail that can be replayed, and an eval against a single
+  agent.
 - CI that runs ruff, mypy and the tests.
 - RAG service (spec Section 5): `POST /ingest`, `POST /ask` and `GET /sources/{id}`.
   It reads Markdown, HTML and PDF, searches with ChromaDB and BM25, reranks, and

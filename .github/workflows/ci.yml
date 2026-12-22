@@ -74,12 +74,41 @@ jobs:
       - run: mypy
       - run: pytest
 
+  agents:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s
+          --health-timeout 3s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://postgres:test@localhost:5432/postgres
+    defaults:
+      run:
+        working-directory: agents
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: agents/requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy
+      - run: pytest
+
   compose:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: sed "s/^ADMIN_API_KEY=$/ADMIN_API_KEY=ci-only/" .env.example > .env
-      - run: docker compose --profile rag --profile observability up -d --build --wait
+      - run: docker compose --profile agents --profile observability up -d --build --wait
       - run: curl --fail --silent http://localhost:8000/health
       - name: Create a team
         run: >-
@@ -96,3 +125,15 @@ jobs:
           printf '# Expenses\n\n## Hotels\n\nHotels cost at most 200 dollars a night.\n' > expenses.md
           curl --fail --silent --show-error http://localhost:8001/ingest -F "files=@expenses.md" | grep indexed
           docker compose exec -T rag python -m eval.search "What is the hotel limit?" | grep "200 dollars"
+      - name: Check that the agents take a run and store its result
+        run: |
+          url=http://localhost:8002
+          id=$(curl --fail --silent --show-error $url/runs -H "Content-Type: application/json" -d '{"message": "Hello"}' | jq -r .id)
+          # CI has no key for the gateway, so the worker has to report exactly that.
+          for _ in $(seq 30); do
+            curl --fail --silent $url/runs/$id > run.json
+            [ "$(jq -r .status run.json)" = failed ] && break
+            sleep 1
+          done
+          jq -r .error run.json | grep "Set GATEWAY_API_KEY"
+          curl --fail --silent --show-error $url/memory | jq -e '.notes == []'

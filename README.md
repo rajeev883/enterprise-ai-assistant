@@ -8,7 +8,7 @@ an agent system that asks a human before doing anything risky.
 |---|---|
 | [LLM gateway](gateway/) | Working: OpenAI-compatible endpoint, three provider adapters, streaming, model aliases, failover, circuit breaker, team keys, budgets, rate limits, usage logs and a dashboard |
 | [RAG service](rag/) | Working: Markdown, HTML and PDF ingestion, hybrid search with reranking, answers with checked citations, and an eval |
-| [Agent service](agents/) | Not started |
+| [Agent service](agents/) | Working: a supervisor with research, writing, review and action agents, approval before anything risky, memory, background runs and an audit trail that can be replayed |
 | [UI](ui/) | Not started |
 
 ## Gateway results
@@ -86,6 +86,16 @@ docker compose exec rag python -m eval.fetch_corpus
 Ask questions at <http://localhost:8001/docs> with `POST /ask`.
 [More about the RAG service](rag/README.md).
 
+### Give the agents a task
+
+```
+docker compose --profile agents up -d --build --wait
+```
+
+At <http://localhost:8002/docs>, `POST /runs` takes a request such as "Read ticket
+1001 and send Dana a reply with the hotel price limit". The agents look it up, write
+the email and wait for your approval. [Step by step](agents/README.md#run-it).
+
 ### After a change
 
 After changing `.env`, run the `docker compose` command again. After changing
@@ -115,7 +125,7 @@ more memory. [More about it](observability/README.md).
 ### Stopping
 
 ```
-docker compose --profile gateway --profile rag --profile ollama --profile observability down
+docker compose --profile agents --profile ollama --profile observability down
 ```
 
 Your data stays in Docker volumes. Adding `-v` deletes it.
