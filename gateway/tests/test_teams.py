@@ -47,6 +47,22 @@ def test_a_revoked_key_stops_working_at_once(gateway):
     ask(gateway.sdk(second["key"]))
 
 
+def test_the_team_list_shows_limits_and_working_keys(gateway):
+    team_id, key = gateway.new_team()
+    unused = gateway.admin("POST", f"/teams/{team_id}/keys").json()
+    revoked = gateway.admin("POST", f"/teams/{team_id}/keys").json()
+    gateway.admin("DELETE", f"/keys/{revoked['id']}")
+    ask(gateway.sdk(key))
+    logged(gateway, team_id)
+    response = gateway.admin("GET", "/teams")
+    team = next(team for team in response.json() if team["id"] == team_id)
+    used, idle = team["keys"]
+    assert used["last_used_at"] is not None
+    assert (idle["id"], idle["last_used_at"]) == (unused["id"], None)
+    assert team["rpm_limit"] > 0
+    assert key not in response.text
+
+
 def test_keys_are_stored_only_as_hashes(gateway):
     team_id, key = gateway.new_team()
     row = gateway.query("SELECT * FROM api_keys WHERE team_id = $1", team_id)[0]

@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.auth import hash_key, new_api_key, require_admin
-from app.budgets import TeamUsage, usage_this_month
+from app.budgets import MONTH_START, TeamUsage, usage_this_month
 from app.db import Pool
 
 router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(require_admin)])
@@ -47,6 +47,16 @@ class TeamOut(BaseModel):
     created_at: datetime
 
 
+class KeyInfo(BaseModel):
+    id: int
+    created_at: datetime
+    last_used_at: datetime | None = Field(description="This month (UTC), or null")
+
+
+class TeamWithKeys(TeamOut):
+    keys: list[KeyInfo] = Field(description="Those that still work")
+
+
 class KeyOut(BaseModel):
     id: int
     team_id: int
@@ -78,6 +88,24 @@ async def create_team(team: TeamCreate, pool: Database) -> TeamOut:
         raise HTTPException(409, f"A team named '{team.name}' already exists") from None
     assert row is not None
     return TeamOut(**row)
+
+
+@router.get("/teams")
+async def list_teams(pool: Database) -> list[TeamWithKeys]:
+    teams = await pool.fetch(f"SELECT {_TEAM_COLUMNS} FROM teams ORDER BY id")
+    # Starting from the team lets the usage log's index find each key's rows.
+    keys = await pool.fetch(
+        f"""
+        SELECT k.id, k.team_id, k.created_at, max(u.ts) AS last_used_at
+        FROM api_keys k LEFT JOIN usage_logs u
+          ON u.team_id = k.team_id AND u.key_id = k.id AND u.ts >= {MONTH_START}
+        WHERE k.revoked_at IS NULL GROUP BY k.id ORDER BY k.id
+        """
+    )
+    by_team: dict[int, list[KeyInfo]] = {}
+    for key in keys:
+        by_team.setdefault(key["team_id"], []).append(KeyInfo(**key))
+    return [TeamWithKeys(**team, keys=by_team.get(team["id"], [])) for team in teams]
 
 
 @router.patch("/teams/{team_id}")

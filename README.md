@@ -162,6 +162,7 @@ Your data stays in Docker volumes. Adding `-v` deletes it.
 | `GET /v1/models` | The aliases you can ask for |
 | `GET /health` | Liveness, and which providers have credentials. Needs no key |
 | `GET /metrics` | Prometheus metrics. Needs no key, so don't expose it publicly |
+| `GET /admin/teams` | Every team with its budget, limits and working keys |
 | `POST /admin/teams` | Create a team with a budget and rate limits |
 | `PATCH /admin/teams/{id}` | Change a team's budget or limits |
 | `POST /admin/teams/{id}/keys` | Create an API key for a team |

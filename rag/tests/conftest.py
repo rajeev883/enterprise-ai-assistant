@@ -45,6 +45,15 @@ class FakeReranker:
         return [len(words & set(tokenize(text))) / (len(words) or 1) for text in passages]
 
 
+def sse(text: str, finish_reason: str | None = "stop") -> str:
+    """The text as the gateway streams it, one word at a time."""
+    deltas = [({"content": word}, None) for word in re.findall(r"\S+\s*", text)]
+    if finish_reason:
+        deltas.append(({}, finish_reason))
+    chunks = [{"choices": [{"delta": d, "finish_reason": reason}]} for d, reason in deltas]
+    return "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks) + "data: [DONE]\n\n"
+
+
 class FakeGateway(httpx.AsyncBaseTransport):
     """Answers as the gateway would. A test sets `reply` to choose what the model says."""
 
@@ -58,6 +67,8 @@ class FakeGateway(httpx.AsyncBaseTransport):
         reply = self.reply(body)
         if isinstance(reply, httpx.Response):
             return reply
+        if body["stream"]:
+            return httpx.Response(200, text=sse(reply))
         choice = {"message": {"role": "assistant", "content": reply}, "finish_reason": "stop"}
         return httpx.Response(200, json={"choices": [choice]})
 

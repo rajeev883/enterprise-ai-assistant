@@ -1,7 +1,7 @@
 """Write an answer from the retrieved passages, then check every citation in it."""
 
 import re
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -11,6 +11,7 @@ from app.retrieval import Passage
 
 Confidence = Literal["high", "low", "none"]
 Complete = Callable[[str, str, str, int], Awaitable[str]]  # model, system, user, max_tokens
+Stream = Callable[[str, str, str, int], AsyncIterator[str]]
 
 NOT_FOUND = "I could not find this in the documents."
 
@@ -88,12 +89,29 @@ class Answerer:
             return _not_found([])
         numbered = dict(enumerate(passages, start=1))
         with telemetry.stage("generate"):
-            draft = await self._complete(
-                self._answer_model,
-                ANSWER_PROMPT,
-                f"{_format_passages(numbered)}\n\nQuestion: {question}",
-                _MAX_TOKENS,
-            )
+            draft = await self._complete(*self._prompt(question, numbered))
+        return await self._check(draft, numbered)
+
+    async def answer_live(
+        self, question: str, passages: Sequence[Passage], stream: Stream
+    ) -> AsyncIterator[str | Answer]:
+        """The draft piece by piece, then the checked answer that replaces it."""
+        if not passages:
+            yield _not_found([])
+            return
+        numbered = dict(enumerate(passages, start=1))
+        draft = ""
+        with telemetry.stage("generate"):
+            async for piece in stream(*self._prompt(question, numbered)):
+                draft += piece
+                yield piece
+        yield await self._check(draft.strip(), numbered)
+
+    def _prompt(self, question: str, numbered: dict[int, Passage]) -> tuple[str, str, str, int]:
+        user = f"{_format_passages(numbered)}\n\nQuestion: {question}"
+        return self._answer_model, ANSWER_PROMPT, user, _MAX_TOKENS
+
+    async def _check(self, draft: str, numbered: dict[int, Passage]) -> Answer:
         claims = split_claims(draft)
         # First check, without a model: the cited passage must have been retrieved.
         checkable = [c for c in claims if c.cited and all(n in numbered for n in c.cited)]
