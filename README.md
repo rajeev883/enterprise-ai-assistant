@@ -42,7 +42,8 @@ After changing `.env`, run the `docker compose` command again. After changing
 
 ### With a local model instead of a key
 
-This needs about 2 GB more memory and a 1.3 GB download.
+This needs up to 3 GB more memory. The Ollama image takes about 9 GB of disk and
+the model another 1.3 GB, so use a hosted key if space is tight.
 
 ```
 docker compose --profile gateway --profile ollama up -d --build --wait
