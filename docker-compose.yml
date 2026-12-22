@@ -1,0 +1,54 @@
+# Heavier parts sit behind profiles so the stack fits an 8 GB machine:
+#   docker compose up -d                                      Postgres + Redis
+#   docker compose --profile gateway up -d --build            ... + gateway
+#   docker compose --profile gateway --profile ollama up -d   ... + local model
+# Ports bind to 127.0.0.1 so nothing is reachable from the network.
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-assistant}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env first}
+      POSTGRES_DB: ${POSTGRES_DB:-assistant}
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: ["postgres_data:/var/lib/postgresql"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 512m
+
+  redis:
+    image: redis:8-alpine
+    ports: ["127.0.0.1:6379:6379"]
+    volumes: ["redis_data:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 128m
+
+  gateway:
+    profiles: ["gateway"]
+    build: ./gateway
+    env_file: .env
+    environment:
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: ["./gateway/config:/srv/config:ro"]
+    mem_limit: 256m
+
+  ollama:
+    profiles: ["ollama"]
+    image: ollama/ollama
+    ports: ["127.0.0.1:11434:11434"]
+    volumes: ["ollama_data:/root/.ollama"]
+    mem_limit: 3g
+
+volumes:
+  postgres_data:
+  redis_data:
+  ollama_data:

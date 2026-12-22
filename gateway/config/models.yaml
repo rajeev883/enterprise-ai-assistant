@@ -1,0 +1,59 @@
+# Providers: which adapter to use and where its credentials live.
+#   type              adapter: openai | anthropic | ollama
+#   api_key_env       env var holding the key. If set here but empty in the
+#                     environment, the provider counts as not configured.
+#   base_url_env      env var that overrides base_url
+#   max_tokens_field  (openai type) request field that carries the token limit
+providers:
+  openai:
+    type: openai
+    base_url: https://api.openai.com/v1
+    base_url_env: OPENAI_BASE_URL
+    api_key_env: OPENAI_API_KEY
+  anthropic:
+    type: anthropic
+    base_url: https://api.anthropic.com
+    base_url_env: ANTHROPIC_BASE_URL
+    api_key_env: ANTHROPIC_API_KEY
+  # Gemini has an OpenAI-compatible API, so it reuses the OpenAI adapter.
+  gemini:
+    type: openai
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai
+    api_key_env: GEMINI_API_KEY
+    max_tokens_field: max_tokens
+  ollama:
+    type: ollama
+    base_url: http://localhost:11434
+    base_url_env: OLLAMA_BASE_URL
+
+# Aliases: what callers ask for, mapped to an ordered chain of targets.
+# Today the gateway uses the first target whose provider is configured.
+# Failing over to the next target on errors is requirement 7.
+#   supports_sampling  false if the model rejects temperature / top_p
+#   extra_body         extra fields merged into the provider's request
+aliases:
+  smart:
+    - provider: openai
+      model: gpt-6.2-sol
+      supports_sampling: false
+    - provider: anthropic
+      model: claude-opus-5-6
+      extra_body: {output_config: {effort: medium}}
+    - provider: gemini
+      model: gemini-3.8-flash
+    - provider: ollama
+      model: llama3.2:1b
+  cheap:
+    - provider: openai
+      model: gpt-6-luna
+      extra_body: {reasoning_effort: none}
+    - provider: anthropic
+      model: claude-haiku-5-5
+      extra_body: {thinking: {type: disabled}}
+    - provider: gemini
+      model: gemini-3.8-flash
+    - provider: ollama
+      model: llama3.2:1b
+  local:
+    - provider: ollama
+      model: llama3.2:1b
