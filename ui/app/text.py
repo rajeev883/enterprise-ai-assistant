@@ -1,0 +1,80 @@
+"""Shows text that this app didn't write. Answers, documents and requests are untrusted:
+they must not load images, hide links or change the layout."""
+
+import re
+from datetime import datetime
+from typing import Any
+
+import streamlit as st
+
+from app.services import Problem
+
+_IMAGE = re.compile(r"!\[([^\]\n]*)\]\([^)\n]*\)")
+_LINK = re.compile(r"\[([^\]\n]+)\]\([^)\n]*\)")
+_HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.+?)\s*#*$", re.MULTILINE)
+_SPECIAL = re.compile(r"([\\`*_{}\[\]()#+\-.!|<>~$:])")
+
+
+def formatted(text: str) -> str:
+    """Keep simple formatting such as lists and bold, and drop the rest.
+
+    An image is the dangerous one: a browser loads it without a click, so its address
+    could carry data out. Dollar signs would turn the text between them into a formula.
+    """
+    text = _IMAGE.sub(r"\1", text)
+    text = _LINK.sub(r"\1", text)
+    # What the two patterns didn't match, such as an image with a nested bracket.
+    text = text.replace("![", r"!\[").replace("](", r"]\(").replace("]:", r"]\:")
+    text = _HEADING.sub(r"**\1**", text)
+    text = text.replace("$", r"\$")
+    return re.sub(r":(?=[a-z])", r"\\:", text)  # Streamlit's own :red[...] and :icons:
+
+
+def plain(text: object) -> str:
+    """For a label or a sentence: every character stands for itself."""
+    return _SPECIAL.sub(r"\\\1", " ".join(str(text).split()))
+
+
+def shorten(text: str, length: int = 80) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= length else text[: length - 1].rstrip() + "…"
+
+
+def day(timestamp: str) -> str:
+    moment = datetime.fromisoformat(timestamp)
+    return f"{moment.day} {moment:%b %Y}"
+
+
+def show_problem(problem: Problem) -> None:
+    with st.container(border=True):
+        st.markdown(f":material/error: **{plain(problem.title)}**")
+        if problem.advice:
+            st.markdown(plain(problem.advice))
+        if problem.command:
+            st.code(problem.command, language=None)
+        if problem.detail and problem.detail != problem.title:
+            with st.expander("Technical details"):
+                st.text(problem.detail)
+
+
+def show_answer(answer: str, citations: list[dict[str, Any]]) -> None:
+    st.markdown(formatted(answer))
+    for citation in citations:
+        _show_citation(citation)
+
+
+def _show_citation(citation: dict[str, Any]) -> None:
+    section = citation["section"]
+    heading = f"{citation['title']} › {section}" if section else citation["title"]
+    with st.expander(f"\\[{citation['number']}\\] {plain(heading)}", icon=":material/description:"):
+        place = [f"File: {citation['source']}"]
+        if citation.get("page"):
+            place.append(f"page {citation['page']}")
+        if citation.get("last_updated"):
+            place.append(f"last updated {citation['last_updated']}")
+        st.caption(plain(", ".join(place)))
+        with st.container(border=True):
+            st.markdown(formatted(citation["text"]))
+        url = citation.get("url") or ""
+        if url.startswith(("https://", "http://")):
+            st.link_button("Open the original page", url, icon=":material/open_in_new:")

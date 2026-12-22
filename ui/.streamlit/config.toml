@@ -1,0 +1,13 @@
+[server]
+headless = true
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+# An unexpected error shows its type only. The details are in the container's log.
+showErrorDetails = "type"
+
+[theme]
+primaryColor = "#3b5bdb"

@@ -1,0 +1,69 @@
+# UI design notes
+
+Each note covers what was chosen, why, and what a larger production system might do
+differently.
+
+## Streamlit, and what it costs
+
+The whole UI is Python, with no separate frontend to build. The price is that Streamlit
+runs a page's script again on every click, and keeps the state on the server. For a
+demo with a few users that is fine. A product with many users would get a React frontend
+on the same APIs, which is why all logic lives in the services.
+
+## The live answer is a draft
+
+Document search removes sentences that their source doesn't support, and it can only do
+that once the answer is complete. Streaming the answer therefore means showing text that
+nobody has checked yet. Waiting in silence for ten seconds or more is worse, so the draft
+is shown under the word "Draft", and the checked answer takes its place. What was removed
+stays visible in a list of its own.
+
+`POST /ask/stream` sends one JSON object per line. Its last line is exactly what
+`POST /ask` returns, so there is one way to check an answer, not two. Errors also come as
+a line, because the status code is sent before the model has answered.
+
+## Two kinds of request, chosen by the person
+
+A question takes two model calls and a task about ten or more. A model could decide which
+of the two is meant, but that is another call that can go wrong, and free plans allow
+100 a day. A switch above the message box is cheaper and shows what is going to happen.
+
+## Progress by polling
+
+While a task runs, the page asks for its state every two seconds. Only that part of the
+page is drawn again, and polling stops as soon as a decision is needed, so nothing
+disturbs a person who is editing an email. A push connection would save requests, but at
+one user there is nothing to save.
+
+The state is in Postgres, not in the browser. So a task that waits for approval is still
+there after a reload or a restart.
+
+## The approval card shows plain text
+
+A person approves what they see, so they must see all of it. The email is shown without
+any formatting, because Markdown could hide a link's address or drop a part. An edit goes
+through the same checks as the original, in the agent service. The UI can't get around
+the list of allowed recipients.
+
+## Text from models and documents is untrusted
+
+An answer that contains a Markdown image makes the browser load it, without a click. A
+document with hidden instructions could use the image's address to carry data out.
+`app/text.py` removes images and links from answers and passages. It also escapes dollar
+signs: otherwise "$300 to $420" turns into a formula.
+
+## The admin key is typed in
+
+The UI could read the key from its settings, which saves some typing. But then everyone
+who can open the chat could change budgets. It is kept for one browser session, on the
+server. A production system would have logins and roles instead.
+
+A budget of $0 needs an extra tick, because it blocks a team completely and is easy to
+set by accident. A new key stays on the screen until the person says it is saved, because
+the gateway keeps only its hash.
+
+## Errors say what to do
+
+"429" and "connection refused" help nobody who just wants an answer. `explain` in
+`app/services.py` turns the known failures into a sentence and a next step, such as the
+command that starts a missing service. The original message is one click away.
