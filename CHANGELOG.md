@@ -9,4 +9,7 @@
 - Gateway requirements 1 to 3: `POST /v1/chat/completions`, `GET /v1/models` and
   `GET /health`; OpenAI, Anthropic and Ollama adapters with streaming; and model
   aliases in `gateway/config/models.yaml`. Gemini works through the OpenAI adapter.
+- Gateway requirements 7 to 9: retries with backoff and jitter, failover along an
+  alias's chain, a circuit breaker per provider kept in Redis, and failover for
+  streams only before the first token. Responses carry an `x-gateway-fallback` header.
 - CI that runs ruff, mypy and the tests.

@@ -1,0 +1,212 @@
+"""Failover rules, with two scripted providers named "first" and "second"."""
+
+import asyncio
+
+import httpx
+import pytest
+
+from app.breaker import CircuitBreaker
+from app.config import GatewayConfig, load_config
+from app.providers.base import (
+    CompletionRequest,
+    Message,
+    ProviderRejected,
+    ProviderTimeout,
+    ProviderUnavailable,
+)
+from app.providers.openai import OpenAIProvider
+from app.routing import (
+    AllCircuitsOpen,
+    AllProvidersFailed,
+    NoProviderConfigured,
+    Router,
+    UnknownAlias,
+)
+
+OK = {"choices": [{"message": {"content": "hi"}, "finish_reason": "stop"}]}
+REQUEST = CompletionRequest([Message("user", "Hi")], temperature=0.5)
+COOLDOWN = 0.1
+
+
+class Harness:
+    """Each provider answers from a list of statuses or exceptions; the last one repeats."""
+
+    def __init__(self, redis, first, second=(200,), threshold=100, attempts=3):
+        self.scripts = {"first": list(first), "second": list(second)}
+        self.calls = {"first": 0, "second": 0}
+        config = GatewayConfig.model_validate(
+            {
+                "routing": {
+                    "max_attempts": attempts,
+                    "retry_base_seconds": 0,
+                    "breaker_failure_threshold": threshold,
+                    "breaker_cooldown_seconds": COOLDOWN,
+                },
+                "providers": {n: {"type": "openai", "base_url": f"http://{n}"} for n in self.calls},
+                "aliases": {"smart": [{"provider": n, "model": "m"} for n in self.calls]},
+            }
+        )
+        client = httpx.AsyncClient(transport=httpx.MockTransport(self._answer))
+        self.router = Router(config, client, {}, CircuitBreaker(redis, config.routing))
+
+    def _answer(self, request):
+        name = request.url.host
+        script = self.scripts[name]
+        self.calls[name] += 1
+        step = script.pop(0) if len(script) > 1 else script[0]
+        if isinstance(step, Exception):
+            raise step
+        return httpx.Response(step, json=OK if step == 200 else {"error": {"message": "no"}})
+
+    async def served_by(self):
+        route, _ = await self.router.complete("smart", REQUEST)
+        return route.provider.name
+
+
+async def test_healthy_primary_is_used_alone(redis):
+    harness = Harness(redis, first=[200])
+    route, result = await harness.router.complete("smart", REQUEST)
+    assert (route.provider.name, route.is_fallback, result.text) == ("first", False, "hi")
+    assert harness.calls == {"first": 1, "second": 0}
+
+
+@pytest.mark.parametrize(
+    "failure", [500, 503, httpx.ReadTimeout("slow"), httpx.ConnectError("refused")]
+)
+async def test_a_passing_failure_is_retried_on_the_same_provider(redis, failure):
+    harness = Harness(redis, first=[failure, 200])
+    assert await harness.served_by() == "first"
+    assert harness.calls == {"first": 2, "second": 0}
+
+
+async def test_fails_over_once_the_attempts_run_out(redis):
+    harness = Harness(redis, first=[503])
+    route, _ = await harness.router.complete("smart", REQUEST)
+    assert (route.provider.name, route.is_fallback) == ("second", True)
+    assert harness.calls == {"first": 3, "second": 1}
+
+
+@pytest.mark.parametrize("status", [401, 403, 404, 429])
+async def test_gateway_side_4xx_moves_on_without_a_retry(redis, status):
+    harness = Harness(redis, first=[status])
+    assert await harness.served_by() == "second"
+    assert harness.calls == {"first": 1, "second": 1}
+
+
+@pytest.mark.parametrize("status", [400, 413, 422])
+async def test_caller_side_4xx_stops_at_once(redis, status):
+    harness = Harness(redis, first=[status])
+    with pytest.raises(ProviderRejected):
+        await harness.served_by()
+    assert harness.calls == {"first": 1, "second": 0}
+
+
+async def test_all_failures_are_reported_together(redis):
+    harness = Harness(redis, first=[401], second=[httpx.ReadTimeout("slow")])
+    with pytest.raises(AllProvidersFailed) as caught:
+        await harness.served_by()
+    assert [type(e) for e in caught.value.errors] == [ProviderRejected, ProviderTimeout]
+    assert "first returned HTTP 401" in str(caught.value)
+    assert "second timed out" in str(caught.value)
+
+
+async def test_an_open_circuit_is_skipped_then_probed_and_closed(redis):
+    harness = Harness(redis, first=[503, 503, 200], threshold=2, attempts=1)
+    assert [await harness.served_by() for _ in range(3)] == ["second"] * 3
+    assert harness.calls["first"] == 2  # the third request did not try it
+
+    await asyncio.sleep(COOLDOWN + 0.02)
+    assert await harness.served_by() == "first"
+    assert await harness.served_by() == "first"
+
+
+async def test_retries_stop_when_the_circuit_opens(redis):
+    harness = Harness(redis, first=[503], threshold=2, attempts=5)
+    assert await harness.served_by() == "second"
+    assert harness.calls["first"] == 2
+
+
+async def test_every_circuit_open(redis):
+    harness = Harness(redis, first=[503], second=[503], threshold=1)
+    with pytest.raises(AllProvidersFailed):
+        await harness.served_by()
+    with pytest.raises(AllCircuitsOpen):
+        await harness.served_by()
+
+
+async def test_mid_stream_failures_count_towards_the_circuit(redis):
+    harness = Harness(redis, first=[200], threshold=2)
+    chunk = b'data: {"choices": [{"delta": {"content": "x"}, "finish_reason": null}]}\n\n'
+    harness.router._providers["first"]._client = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, content=chunk))
+    )
+    for _ in range(2):
+        route, events = await harness.router.stream("smart", REQUEST)
+        assert route.provider.name == "first"
+        with pytest.raises(ProviderUnavailable):
+            [event async for event in events]
+    assert await harness.served_by() == "second"
+
+
+# --- alias resolution with the shipped config ---
+
+
+def shipped(redis, env):
+    config = load_config()
+    return Router(config, httpx.AsyncClient(), env, CircuitBreaker(redis, config.routing))
+
+
+@pytest.mark.parametrize(
+    ("env", "expected"),
+    [
+        ({"OPENAI_API_KEY": "k", "ANTHROPIC_API_KEY": "k"}, ["openai", "anthropic", "ollama"]),
+        ({"OPENAI_API_KEY": "", "ANTHROPIC_API_KEY": "k"}, ["anthropic", "ollama"]),
+        ({"GEMINI_API_KEY": "k"}, ["gemini", "ollama"]),
+        ({}, ["ollama"]),
+    ],
+)
+async def test_chain_leaves_out_unconfigured_providers(redis, env, expected):
+    assert [r.provider.name for r in shipped(redis, env).chain("smart")] == expected
+
+
+async def test_gemini_reuses_the_openai_adapter(redis):
+    chain = shipped(redis, {"GEMINI_API_KEY": "k"}).chain("cheap")
+    assert isinstance(chain[0].provider, OpenAIProvider)
+
+
+async def test_unknown_alias(redis):
+    with pytest.raises(UnknownAlias):
+        shipped(redis, {}).chain("gpt-4")
+
+
+async def test_no_configured_provider(redis):
+    config = GatewayConfig.model_validate(
+        {
+            "providers": {"openai": {"type": "openai", "base_url": "http://x", "api_key_env": "K"}},
+            "aliases": {"smart": [{"provider": "openai", "model": "m"}]},
+        }
+    )
+    router = Router(config, httpx.AsyncClient(), {}, CircuitBreaker(redis, config.routing))
+    with pytest.raises(NoProviderConfigured):
+        router.chain("smart")
+
+
+async def test_sampling_settings_are_dropped_and_reported_when_unsupported(redis):
+    config = load_config()
+    seen = []
+
+    def answer(request):
+        seen.append(request.content)
+        content = [{"type": "text", "text": "hi"}]
+        usage = {"input_tokens": 1, "output_tokens": 1}
+        return httpx.Response(
+            200, json={"content": content, "stop_reason": "end_turn", "usage": usage}
+        )
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+    env = {"ANTHROPIC_API_KEY": "k"}
+    router = Router(config, client, env, CircuitBreaker(redis, config.routing))
+    route, _ = await router.complete("cheap", REQUEST)
+    assert route.dropped_params == ("temperature",)
+    assert b"temperature" not in seen[0]
+    assert b'"thinking":{"type":"disabled"}' in seen[0]

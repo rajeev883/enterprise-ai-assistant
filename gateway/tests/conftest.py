@@ -1,7 +1,11 @@
-from collections.abc import Callable
+import os
+from collections.abc import AsyncIterator, Callable
 
 import httpx
 import pytest
+import pytest_asyncio
+from fakeredis import FakeAsyncRedis
+from redis.asyncio import Redis
 
 from app.providers.base import CompletionRequest, Message
 
@@ -24,3 +28,17 @@ def client_for() -> Callable[..., httpx.AsyncClient]:
         return httpx.AsyncClient(transport=httpx.MockTransport(handler))
 
     return build
+
+
+@pytest_asyncio.fixture
+async def redis() -> AsyncIterator[Redis]:
+    """An in-memory stand-in, or the empty test server named by TEST_REDIS_URL.
+
+    CI sets TEST_REDIS_URL so the Lua scripts also run on a real Redis.
+    """
+    url = os.environ.get("TEST_REDIS_URL")
+    client = Redis.from_url(url) if url else FakeAsyncRedis()
+    for key in await client.keys("breaker:*"):
+        await client.delete(key)
+    yield client
+    await client.aclose()

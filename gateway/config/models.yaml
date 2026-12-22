@@ -1,3 +1,15 @@
+# How failures are handled.
+#   max_attempts               tries per provider, including the first
+#   retry_base_seconds         the wait before retry n is random, between 0 and
+#                              retry_base_seconds * 2^(n-1)
+#   breaker_failure_threshold  failures in a row before a provider is skipped
+#   breaker_cooldown_seconds   how long it is skipped before one probe request
+routing:
+  max_attempts: 2
+  retry_base_seconds: 0.5
+  breaker_failure_threshold: 5
+  breaker_cooldown_seconds: 30
+
 # Providers: which adapter to use and where its credentials live.
 #   type              adapter: openai | anthropic | ollama
 #   api_key_env       env var holding the key. If set here but empty in the
@@ -27,8 +39,7 @@ providers:
     base_url_env: OLLAMA_BASE_URL
 
 # Aliases: what callers ask for, mapped to an ordered chain of targets.
-# Today the gateway uses the first target whose provider is configured.
-# Failing over to the next target on errors is requirement 7.
+# The gateway tries them in order and leaves out providers that aren't configured.
 #   supports_sampling  false if the model rejects temperature / top_p
 #   extra_body         extra fields merged into the provider's request
 aliases:

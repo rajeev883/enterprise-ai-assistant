@@ -12,6 +12,7 @@ import httpx
 import openai
 import pytest
 import uvicorn
+from fakeredis import FakeAsyncRedis
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
@@ -94,13 +95,22 @@ def gateway_url(fake) -> Iterator[str]:
     with serve(fake.app) as provider_url:
         config = GatewayConfig.model_validate(
             {
+                "routing": {"retry_base_seconds": 0, "breaker_failure_threshold": 1000},
                 "providers": {
-                    "fake": {"type": "openai", "base_url": provider_url, "api_key_env": "K"}
+                    "fake": {"type": "openai", "base_url": provider_url, "api_key_env": "K"},
+                    "backup": {"type": "openai", "base_url": provider_url, "api_key_env": "K"},
                 },
-                "aliases": {m: [{"provider": "fake", "model": m}] for m in models},
+                "aliases": {m: [{"provider": "fake", "model": m}] for m in models}
+                | {
+                    f"{m}-then-ok": [
+                        {"provider": "fake", "model": m},
+                        {"provider": "backup", "model": "ok"},
+                    ]
+                    for m in ("down", "bad-key", "breaks")
+                },
             }
         )
-        with serve(create_app(config, {"K": "key"})) as url:
+        with serve(create_app(config, {"K": "key"}, FakeAsyncRedis())) as url:
             yield url
 
 
@@ -194,4 +204,30 @@ def test_invalid_requests_get_an_openai_style_400(gateway_url, change, param):
 
 def test_health(gateway_url):
     response = httpx.get(f"{gateway_url}/health")
-    assert response.json() == {"status": "ok", "configured_providers": ["fake"]}
+    assert response.json() == {"status": "ok", "configured_providers": ["fake", "backup"]}
+
+
+@pytest.mark.parametrize("alias", ["down-then-ok", "bad-key-then-ok"])
+@pytest.mark.parametrize("stream", [False, True])
+def test_sdk_gets_an_answer_when_the_primary_provider_fails(sdk, alias, stream):
+    raw = sdk.chat.completions.with_raw_response.create(
+        model=alias, messages=MESSAGES, stream=stream
+    )
+    assert raw.headers["x-gateway-provider"] == "backup"
+    assert raw.headers["x-gateway-fallback"] == "true"
+    reply = raw.parse()
+    if stream:
+        text = "".join(chunk.choices[0].delta.content or "" for chunk in reply)
+    else:
+        text = reply.choices[0].message.content
+    assert text == "Hello there"
+
+
+def test_no_failover_once_tokens_have_been_sent(sdk):
+    text = ""
+    with pytest.raises(openai.APIError):
+        for chunk in sdk.chat.completions.create(
+            model="breaks-then-ok", messages=MESSAGES, stream=True
+        ):
+            text += chunk.choices[0].delta.content or ""
+    assert text == "Hello"

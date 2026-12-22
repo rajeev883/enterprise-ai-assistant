@@ -6,7 +6,7 @@ an agent system that asks a human before doing anything risky.
 
 | Layer | Status |
 |---|---|
-| [LLM gateway](gateway/) | In progress: OpenAI-compatible endpoint, three provider adapters, streaming, model aliases |
+| [LLM gateway](gateway/) | In progress: OpenAI-compatible endpoint, three provider adapters, streaming, model aliases, retries, failover and a circuit breaker |
 | [RAG service](rag/) | Not started |
 | [Agent service](agents/) | Not started |
 | [UI](ui/) | Not started |
@@ -69,12 +69,29 @@ Your data stays in Docker volumes. Adding `-v` deletes it.
 
 Callers ask for an alias (`smart`, `cheap` or `local`), never a provider's model.
 [`gateway/config/models.yaml`](gateway/config/models.yaml) maps each alias to an
-ordered list of provider and model pairs, and the first provider with
-credentials is used.
+ordered list of provider and model pairs. The gateway tries them in order and
+leaves out providers that have no key.
+
+### When a provider fails
+
+| What happens | What the gateway does |
+|---|---|
+| Timeout, connection error or 5xx | Retries with a random, growing delay, then moves to the next provider |
+| Bad key, unknown model or rate limit | Moves to the next provider without a retry |
+| The request itself is invalid (400) | Returns the error, because every provider would refuse it |
+| 5 failures in a row | Skips that provider for 30 seconds, then sends one test request |
+| Failure after the answer has started | Sends an error event in the stream |
+
+The numbers are in the `routing` section of the same file. Every answer carries
+an `x-gateway-provider` header, and `x-gateway-fallback: true` if the first
+choice didn't serve it.
+
+To see it work, set keys for two providers, then break the first key in `.env`
+and rerun the `docker compose` command from the quick start. The example script
+still gets an answer and prints which model gave it.
 
 **Current limits.** The gateway has no authentication yet, so Docker Compose
-publishes it on `127.0.0.1` only. It doesn't yet fail over when a provider
-errors. Tool calling, images and `response_format` get a 400 instead of being
+publishes it on `127.0.0.1` only. Tool calling, images and `response_format` get a 400 instead of being
 ignored.
 
 The reasoning behind the design is in [docs/gateway-design.md](docs/gateway-design.md).
@@ -92,4 +109,5 @@ pytest
 ruff check . && mypy
 ```
 
-The tests use fake providers, so they need no keys and cost nothing.
+The tests use fake providers, so they need no keys and cost nothing. They
+also use an in-memory Redis unless `TEST_REDIS_URL` names a real one, as CI does.
