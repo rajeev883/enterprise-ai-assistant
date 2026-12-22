@@ -198,6 +198,19 @@ async def test_anthropic_without_credit_is_not_the_callers_fault(
     assert caught.value.status == status
 
 
+@pytest.mark.parametrize(("code", "status"), [("rate_limit_exceeded", 429), ("too_big", 413)])
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_a_413_for_a_token_quota_counts_as_a_rate_limit(
+    code, status, streaming, client_for, request_
+):
+    # What Groq sends when one request is over the tokens-per-minute limit.
+    body = {"error": {"message": "Request too large for model", "type": "tokens", "code": code}}
+    client = client_for(lambda _: httpx.Response(413, json=body))
+    with pytest.raises(ProviderRejected) as caught:
+        await _call(make("openai", client), request_, streaming)
+    assert caught.value.status == status
+
+
 async def _sent(name, client_for, request):
     seen = []
 

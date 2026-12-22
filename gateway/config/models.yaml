@@ -33,6 +33,11 @@ providers:
     base_url: https://generativelanguage.googleapis.com/v1beta/openai
     api_key_env: GEMINI_API_KEY
     max_tokens_field: max_tokens
+  # Groq (GroqCloud, not xAI's Grok) runs open models behind the same API shape.
+  groq:
+    type: openai
+    base_url: https://api.groq.com/openai/v1
+    api_key_env: GROQ_API_KEY
   ollama:
     type: ollama
     base_url: http://localhost:11434
@@ -52,6 +57,8 @@ aliases:
       extra_body: {output_config: {effort: medium}}
     - provider: gemini
       model: gemini-3.8-flash
+    - provider: groq
+      model: openai/gpt-oss-120b
     - provider: ollama
       model: llama3.2:1b
   cheap:
@@ -61,6 +68,10 @@ aliases:
     - provider: anthropic
       model: claude-haiku-5-5
       extra_body: {thinking: {type: disabled}}
+    # Groq comes before Gemini here because it costs far less per token.
+    - provider: groq
+      model: openai/gpt-oss-20b
+      extra_body: {reasoning_effort: low}
     - provider: gemini
       model: gemini-3.8-flash
     - provider: ollama
@@ -72,7 +83,7 @@ aliases:
 # USD per million tokens, used for budgets. Every model above needs a price.
 # Checked against each provider's price list on 2026-12-22. These are the base
 # rates: discounts for cached input and surcharges for very long prompts are
-# left out.
+# left out. Calls on a provider's free tier still count at these prices.
 prices_per_1m_usd:
   openai:
     gpt-6.2-sol: {input: 2.00, output: 10.00}
@@ -83,5 +94,8 @@ prices_per_1m_usd:
   gemini:
     # The price from 1 January 2027. Until then Google charges half of this.
     gemini-3.8-flash: {input: 1.50, output: 7.50}
+  groq:
+    openai/gpt-oss-120b: {input: 0.33, output: 0.71}
+    openai/gpt-oss-20b: {input: 0.17, output: 0.36}
   ollama:
     llama3.2:1b: {input: 0, output: 0}

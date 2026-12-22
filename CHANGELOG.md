@@ -17,6 +17,8 @@
   latency, and admin endpoints. **The `/v1` endpoints now need a team's key.**
 - Prometheus metrics at `/metrics`, a Grafana dashboard, and a k6 load test that
   can kill the main provider mid-run. Results are in `loadtests/README.md`.
+- Groq as a provider, through the OpenAI adapter. With free Gemini and Groq keys,
+  Gemini comes first for `smart` and Groq for `cheap`, and each backs up the other.
 - CI that runs ruff, mypy and the tests.
 - RAG service (spec Section 5): `POST /ingest`, `POST /ask` and `GET /sources/{id}`.
   It reads Markdown, HTML and PDF, searches with ChromaDB and BM25, reranks, and

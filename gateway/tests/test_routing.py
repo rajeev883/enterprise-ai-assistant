@@ -1,6 +1,7 @@
 """Failover rules, with two scripted providers named "first" and "second"."""
 
 import asyncio
+import json
 
 import httpx
 import pytest
@@ -171,9 +172,51 @@ async def test_chain_leaves_out_unconfigured_providers(redis, env, expected):
     assert [r.provider.name for r in shipped(redis, env).chain("smart")] == expected
 
 
-async def test_gemini_reuses_the_openai_adapter(redis):
-    chain = shipped(redis, {"GEMINI_API_KEY": "k"}).chain("cheap")
+@pytest.mark.parametrize("key", ["GEMINI_API_KEY", "GROQ_API_KEY"])
+async def test_compatible_apis_reuse_the_openai_adapter(redis, key):
+    chain = shipped(redis, {key: "k"}).chain("cheap")
     assert isinstance(chain[0].provider, OpenAIProvider)
+
+
+@pytest.mark.parametrize(
+    ("alias", "down", "answers"),
+    [
+        ("smart", "generativelanguage.googleapis.com", "groq"),
+        ("cheap", "api.groq.com", "gemini"),
+    ],
+)
+@pytest.mark.parametrize("failure", [429, 503])
+async def test_gemini_and_groq_back_each_other_up(redis, alias, down, answers, failure):
+    def answer(request):
+        if request.url.host == down:
+            return httpx.Response(failure, json={"error": {"message": "no"}})
+        return httpx.Response(200, json=OK)
+
+    config = load_config()
+    no_wait = config.routing.model_copy(update={"retry_base_seconds": 0})
+    config = config.model_copy(update={"routing": no_wait})
+    client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+    env = {"GEMINI_API_KEY": "k", "GROQ_API_KEY": "k"}
+    router = Router(config, client, env, CircuitBreaker(redis, config.routing))
+    route, _ = await router.complete(alias, REQUEST)
+    assert (route.provider.name, route.is_fallback) == (answers, True)
+
+
+async def test_groq_request(redis):
+    seen = []
+
+    def answer(request):
+        seen.append(request)
+        return httpx.Response(200, json=OK)
+
+    config = load_config()
+    client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+    router = Router(config, client, {"GROQ_API_KEY": "k"}, CircuitBreaker(redis, config.routing))
+    await router.complete("cheap", REQUEST)
+    assert str(seen[0].url) == "https://api.groq.com/openai/v1/chat/completions"
+    assert seen[0].headers["authorization"] == "Bearer k"
+    body = json.loads(seen[0].content)
+    assert (body["model"], body["reasoning_effort"]) == ("openai/gpt-oss-20b", "low")
 
 
 async def test_unknown_alias(redis):
