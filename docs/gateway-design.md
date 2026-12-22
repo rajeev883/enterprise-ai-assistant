@@ -148,4 +148,21 @@ to its size and then holds the average rate.
 Every request that passes the key, budget and rate checks gets a row in
 `usage_logs`, including ones that fail. Refused requests don't. Writing a row for
 each would let a runaway client load the database that the limits protect. They
-will be counted in the Prometheus metrics instead.
+are counted in the Prometheus metrics instead.
+
+## Metrics and the usage log do different jobs
+
+The usage log in Postgres is exact and is what budgets rely on. Prometheus
+metrics are cheap to query over time and drive the dashboard, but they reset when
+the gateway restarts, so nothing is billed from them.
+
+Metrics are labelled by team, provider and status, never by API key or request.
+Each distinct label value creates a new time series, and unbounded ones are a
+common way to overload Prometheus.
+
+The overhead metric leaves out the time spent waiting for providers. Total
+latency mostly shows how slow the model is. Overhead shows whether the gateway
+itself is the problem.
+
+Tracing with OpenTelemetry isn't in yet. It becomes useful once a request
+crosses several services, so it will come with the RAG and agent services.

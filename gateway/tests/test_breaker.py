@@ -60,6 +60,14 @@ async def test_a_successful_probe_closes_the_circuit(breaker):
     assert all([await breaker.allow("p") for _ in range(3)])
 
 
+async def test_state_follows_the_circuit(breaker):
+    assert await breaker.state("p") == 0
+    await open_circuit(breaker)
+    assert await breaker.state("p") == 2
+    await asyncio.sleep(COOLDOWN + 0.02)
+    assert await breaker.state("p") == 1
+
+
 async def test_calls_go_through_when_redis_is_down():
     nowhere = Redis.from_url("redis://127.0.0.1:1", socket_connect_timeout=0.2)
     breaker = CircuitBreaker(nowhere, RoutingConfig(breaker_failure_threshold=1))

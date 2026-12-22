@@ -30,6 +30,7 @@ class Caller:
     """The team behind a request, and which of its keys was used."""
 
     team_id: int
+    team_name: str
     key_id: int
     monthly_budget_usd: Decimal
     rpm_limit: int
@@ -61,7 +62,8 @@ async def require_team(
     pool: Pool = request.app.state.pool
     row = await pool.fetchrow(
         """
-        SELECT k.id AS key_id, t.id AS team_id, t.monthly_budget_usd, t.rpm_limit, t.tpm_limit
+        SELECT k.id AS key_id, t.id AS team_id, t.name AS team_name,
+               t.monthly_budget_usd, t.rpm_limit, t.tpm_limit
         FROM api_keys k JOIN teams t ON t.id = k.team_id
         WHERE k.key_hash = $1 AND k.revoked_at IS NULL
         """,

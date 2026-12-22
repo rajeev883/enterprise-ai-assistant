@@ -63,6 +63,7 @@ class UsageRecord:
     output_chars: int = 0
     first_token_at: float | None = None
     status: Status = "error"
+    cost_usd: Decimal = Decimal(0)
 
     def billable_usage(self) -> Usage:
         """The provider's count or, if the answer was cut short, an estimate.
@@ -80,7 +81,7 @@ class UsageRecord:
         usage = self.billable_usage()
         now = time.monotonic()
         try:
-            await pool.execute(
+            self.cost_usd = await pool.fetchval(
                 """
                 INSERT INTO usage_logs (
                     team_id, key_id, alias, provider, model, input_tokens, output_tokens,
@@ -90,6 +91,7 @@ class UsageRecord:
                         (SELECT ($6::int * input_per_1k_usd + $7::int * output_per_1k_usd) / 1000
                          FROM model_prices WHERE provider = $4 AND model = $5), 0),
                     $8, $9, $10, $11)
+                RETURNING cost_usd
                 """,
                 self.caller.team_id,
                 self.caller.key_id,
