@@ -64,7 +64,7 @@ docker compose exec rag python -m eval.run retrieval
 docker compose exec rag python -m eval.run answers
 ```
 
-The first compares the search methods and calls no LLM. The second asks all 40
+The first compares the search methods and calls no LLM. The second asks all 50
 questions, using up to three LLM calls each. It waits when a rate limit is
 reached. If a daily limit stops it, run it again the next day and it carries on
 where it stopped. [Results and method](../docs/rag-eval.md).
@@ -96,4 +96,4 @@ ruff check . && mypy
 
 The tests use small stand-ins for the models and the gateway, so they need no
 downloads or keys. The end-to-end tests need Postgres and are skipped unless
-`TEST_DATABASE_URL` is set, as described in the main README.
+`TEST_DATABASE_URL` is set, as described in the [gateway's README](../gateway/README.md#development).

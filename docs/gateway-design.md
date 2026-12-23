@@ -195,5 +195,4 @@ The overhead metric leaves out the time spent waiting for providers. Total
 latency mostly shows how slow the model is. Overhead shows whether the gateway
 itself is the problem.
 
-Tracing with OpenTelemetry isn't in yet. It becomes useful once a request
-crosses several services, so it will come with the RAG and agent services.
+Tracing is described in [observability-design.md](observability-design.md).
