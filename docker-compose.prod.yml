@@ -1,0 +1,47 @@
+# Added to docker-compose.yml on the public server. deploy/setup.sh sets COMPOSE_FILE in
+# .env, so plain `docker compose` commands there use both files.
+# Caddy is the only container that the internet can reach. All other ports stay on
+# 127.0.0.1, as in docker-compose.yml.
+x-server: &server
+  restart: unless-stopped  # comes back after a crash or a reboot
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: "3"}  # or the logs fill the disk one day
+
+services:
+  caddy:
+    <<: *server
+    image: caddy:2-alpine
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set it to the name of the site, without https://}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data  # the certificate
+    depends_on:
+      ui: {condition: service_healthy}
+    mem_limit: 128m
+
+  ui:
+    <<: *server
+    environment:
+      PUBLIC_URL: https://${SITE_ADDRESS}
+
+  postgres: *server
+  redis: *server
+  gateway: *server
+  chroma: *server
+  rag:
+    <<: *server
+    environment:
+      # The models are in the image. Without this, each start asks Hugging Face for news, and
+      # the site stays down as long as Hugging Face is. Remove it to try a RERANKER_MODEL.
+      HF_HUB_OFFLINE: "1"
+  agents: *server
+  agents-worker: *server
+  jaeger: *server
+  prometheus: *server
+  grafana: *server
+
+volumes:
+  caddy_data:

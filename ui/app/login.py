@@ -62,6 +62,11 @@ class Settings:
         """One Google setting is enough, so a half-finished setup is never open."""
         return bool(self.client_id or self.client_secret)
 
+    @property
+    def is_local(self) -> bool:
+        """Whether people open the UI on the computer it runs on."""
+        return _is_local(urlsplit(self.public_url).netloc)
+
     def problems(self) -> list[str]:
         found = []
         if self.on:

@@ -6,7 +6,7 @@ from typing import Any
 
 import streamlit as st
 
-from app import services
+from app import login, services
 from app.services import Admin, Problem
 from app.text import day, plain, show_problem
 
@@ -201,6 +201,12 @@ def _do(action: Callable[[], None], done: str = "") -> None:
 def _dashboard() -> None:
     st.subheader("Charts")
     if services.is_up(f"{_GRAFANA_CHECK}/api/health"):
+        if not login.settings.is_local:
+            st.markdown(
+                "Grafana and the traces aren't open to the internet. The guide in "
+                "`deploy/README.md` shows how to open them from your own computer."
+            )
+            return
         st.link_button("Open the Grafana dashboards", GRAFANA_URL, icon=":material/monitoring:")
         if services.is_up(_JAEGER_CHECK):
             st.link_button("Open the traces", JAEGER_URL, icon=":material/timeline:")

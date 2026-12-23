@@ -11,6 +11,7 @@ an agent system that asks a human before doing anything risky.
 | [Agent service](agents/) | Working: a supervisor with research, writing, review and action agents, approval before anything risky, memory, background runs and an audit trail that can be replayed |
 | [UI](ui/) | Working: chat with live answers and sources, the agents' steps, approvals, memory and administration, with an optional Google login |
 | [Observability](observability/) | Working: one trace per request across all services, four Grafana dashboards, and JSON logs that carry the trace's id |
+| [Deployment](deploy/) | Ready: one script sets up a server with HTTPS |
 
 ![The agents have written an email and wait for approval](docs/images/ui-approval.png)
 
@@ -133,6 +134,10 @@ and wait for your approval. [The same through the API](agents/README.md#run-it).
 Without a login, there is one user and the UI opens on your own computer only. To let others
 sign in with their Google account, follow [the steps for the UI](ui/README.md#turn-on-the-login).
 
+### Put it online
+
+[One script](deploy/README.md) sets up a server with HTTPS and the login.
+
 ### After a change
 
 After changing `.env`, run the `docker compose` command again. After changing
@@ -223,8 +228,8 @@ To see it work, set keys for two providers, then break the first key in `.env`
 and rerun the `docker compose` command from the quick start. The example script
 still gets an answer and prints which model gave it.
 
-**Current limits.** Docker Compose publishes the gateway on `127.0.0.1` only,
-because it has no HTTPS yet. Images, `response_format` and
+**Current limits.** Docker Compose publishes the gateway on `127.0.0.1` only, also on a
+public server, where only the UI is open to the internet. Images, `response_format` and
 forcing a tool with `tool_choice` get a 400 instead of being ignored.
 
 The reasoning behind the design is in [docs/gateway-design.md](docs/gateway-design.md).
