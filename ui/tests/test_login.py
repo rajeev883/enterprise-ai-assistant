@@ -26,7 +26,7 @@ COMPLETE = {
 @pytest.mark.parametrize("host", ["localhost:8501", "127.0.0.1:8501", "[::1]:8501"])
 def test_without_settings_it_works_on_this_computer(visit, host):
     _, pages = visit({}, host=host)
-    assert pages == ["Chat", "Your PDF", "Tasks", "Memory", "Admin"]
+    assert pages == ["Chat", "Your PDF", "Tasks", "Memory", "Status", "Admin"]
 
 
 @pytest.mark.parametrize("host", ["assistant.example.com", "localhost.example.com", "", "["])

@@ -49,6 +49,8 @@ docker compose exec rag python -m eval.search "How much can I spend on a hotel?"
 | `POST /ingest` | Add or update Markdown, HTML and PDF files. The file name identifies the document |
 | `POST /ask` | Question in, checked answer with citations out |
 | `POST /ask/stream` | The same, as it is written: one JSON object per line, first the unchecked draft in pieces, then the checked answer or an error |
+| `PUT /ratings/{answer id}`, `DELETE ...` | Rate an answer as helpful or not, or take that back |
+| `GET /ratings` | How many of each, and the latest unhelpful answers |
 | `GET /sources/{id}` | The full passage behind a citation |
 | `GET /uploads` | A person's own PDFs, and what they may still do today |
 | `POST /uploads` | Add an own PDF. The body is the file, and its name is in the `X-File-Name` header |
@@ -60,6 +62,9 @@ docker compose exec rag python -m eval.search "How much can I spend on a hotel?"
 `confidence` in an answer is `high` if every sentence passed the check, `low` if
 some were removed or part of the question isn't covered, and `none` if the
 documents don't have the answer.
+
+`details` says how the answer was made: the passages found, and each model call with its
+provider, time and cost. Ratings are deleted after 90 days.
 
 The `/uploads` endpoints need a token from the UI that says who is asking, if `AUTH_SECRET` is
 set. Without it, everybody is the user `demo`.
@@ -103,6 +108,8 @@ where it stopped. [Results and method](../docs/rag-eval.md).
 | `app/read_pdf.py` | Reads an uploaded PDF in a separate process with little memory and time |
 | `app/auth.py` | Checks the UI's token for own PDFs |
 | `app/answer.py` | The prompt, and the check of every citation |
+| `app/details.py` | Records the search and the model calls behind one answer |
+| `app/ratings.py` | Thumbs up or down |
 | `eval/` | Document list, questions and the eval |
 
 The reasoning is in [docs/rag-design.md](../docs/rag-design.md).

@@ -18,6 +18,13 @@ def test_from_question_to_sent_email(open_page):
     assert "Hotels cost at most $300 a night" in shown(app), shown(app)
     assert "Breakfast is always free" in shown(app)  # among what was left out
 
+    assert "wrote the draft in" in shown(app)
+    app.feedback[0].set_value(0).run()
+    status = open_page("status")
+    tiles = {metric.label: metric.value for metric in status.metric}
+    assert tiles["Thumbs down"] == "1", shown(status)
+    assert int(tiles["Requests"]) >= 2
+
     app.segmented_control[0].set_value("Give the agents a task").run()
     app.chat_input[0].set_value("Read ticket 1001 and send Dana a short reply").run()
     until(app, "Send this email?")

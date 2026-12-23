@@ -91,6 +91,7 @@ async def test_a_question_is_answered_from_ones_own_pdf(
         assert (added["name"], added["pages"]) == ("Léase.pdf", 2)
         answer = last(await ask(client, ANN, added["id"]))["answer"]
     assert (answer["found"], answer["private"]) == (True, True)
+    assert len(answer["details"]["calls"]) == 2
     [citation] = answer["citations"]
     assert (citation["title"], citation["page"], citation["link"]) == ("Léase", 1, "")
     assert "900 euros" in citation["text"]
@@ -127,6 +128,7 @@ async def test_the_shared_search_is_not_affected(service: Open, gateway: FakeGat
         gateway.requests.clear()
         body = {"question": "What do hotels cost, and what is the rent?"}
         answer = (await client.post("/ask", json=body)).json()
+        del answer["id"], answer["details"]  # different each time
         return answer, list(gateway.requests)
 
     async with service() as client:

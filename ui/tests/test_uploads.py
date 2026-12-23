@@ -96,3 +96,17 @@ def test_nothing_can_be_sent_when_the_day_is_used_up(fake, open_page):
 def test_with_the_most_files_there_is_no_upload_box(fake, open_page):
     fake.replies["GET /uploads"] = own("a", "b", "c")
     assert not open_page("uploads").file_uploader
+
+
+def test_a_rating_never_carries_text_about_ones_own_pdf(fake, open_page):
+    fake.replies["GET /uploads"] = own("a")
+    answer = ANSWER | {"id": "answer-1", "private": True}
+    fake.replies["POST /uploads/id-a/ask/stream"] = ndjson({"answer": answer})
+    fake.replies["PUT /ratings/answer-1"] = {}
+    app = open_page("uploads")
+    app.chat_input[0].set_value("Hotel limit?").run()
+    app.feedback[0].set_value(1).run()
+    assert not app.exception
+    assert fake.sent("PUT /ratings/answer-1") == [
+        {"helpful": True, "question": None, "answer": None}
+    ]

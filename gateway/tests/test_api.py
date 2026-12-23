@@ -43,6 +43,7 @@ def test_sdk_stream_passes_tokens_through_as_they_arrive(sdk):
     # buffered the answer would deliver them together.
     assert text[1][0] - text[0][0] > 0.3
     assert chunks[-1][1].usage.total_tokens == 5
+    assert float(chunks[-1][1].usage.cost_usd) == pytest.approx(0.007)
 
 
 TOOLS = [

@@ -49,6 +49,13 @@
   limits on its size, on files, and on uploads and questions a day.
 - The gateway aliases `private-smart` and `private-cheap`, which use only providers that don't
   train on what they get.
+- "How this answer was made" under each answer: the passages found, the models asked, the time
+  and the cost. `POST /ask` returns this as `details`, and streams from the gateway carry their
+  cost in the usage chunk.
+- Thumbs up or down for answers, kept for 90 days without a name.
+- A status page for admins, also on the public site: requests, success rate, speed, cost, which
+  provider answered, and the ratings. The gateway serves the numbers at `GET /status`.
+- Example questions stay under the latest answer, and one of them isn't in the documents.
 - Deployment to a public server: `deploy/setup.sh` installs and updates everything on one
   Ubuntu machine, with HTTPS through Caddy. The guide in `deploy/README.md` uses AWS,
   where `deploy/aws.sh` creates, stops and starts the server.

@@ -138,7 +138,7 @@ def _show(turn: dict[str, Any]) -> None:
     if "answer" in turn or "problem" in turn:
         with bubble("assistant"):
             if "answer" in turn:
-                show_checked(turn["answer"])
+                show_checked(turn["answer"], turn["question"])
             else:
                 show_problem(turn["problem"])
 

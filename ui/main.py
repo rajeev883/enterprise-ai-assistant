@@ -2,7 +2,7 @@
 
 import streamlit as st
 
-from app import admin, chat, login, memory, tasks, uploads
+from app import admin, chat, login, memory, status, tasks, uploads
 
 st.set_page_config(page_title="Company assistant", page_icon=":material/forum:")
 
@@ -17,6 +17,8 @@ if login.enter():
             st.Page(memory.page, title="Memory", icon=":material/psychology:", url_path="memory"),
         ]
     if login.is_admin():
+        icon = ":material/monitoring:"
+        pages.append(st.Page(status.page, title="Status", icon=icon, url_path="status"))
         icon = ":material/admin_panel_settings:"
         pages.append(st.Page(admin.page, title="Admin", icon=icon, url_path="admin"))
     st.navigation(pages).run()
