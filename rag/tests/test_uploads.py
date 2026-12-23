@@ -98,6 +98,15 @@ async def test_a_question_is_answered_from_ones_own_pdf(
     assert [request["model"] for request in gateway.requests] == ["private-smart", "private-cheap"]
 
 
+async def test_a_citation_names_the_right_page_of_a_short_pdf(service: Open) -> None:
+    async with service() as client:
+        id_ = (await upload(client, ANN)).json()["id"]
+        [citation] = last(await ask(client, ANN, id_, "Do pets need permission?"))["answer"][
+            "citations"
+        ]
+    assert (citation["page"], citation["text"]) == (2, "Pets need permission.")
+
+
 async def test_nobody_else_can_see_ask_or_delete_it(service: Open, gateway: FakeGateway) -> None:
     async with service() as client:
         id_ = (await upload(client, ANN)).json()["id"]

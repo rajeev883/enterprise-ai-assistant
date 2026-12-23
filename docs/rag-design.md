@@ -93,6 +93,9 @@ row by its id and its owner, then searches it in memory with the same retriever 
 documents. With at most 300 passages, comparing with all of them is cheap, so there is nothing
 for a vector index to speed up. Deleting a document is deleting a row.
 
+Passages of an upload never cross a page, so a citation names the right one. The shared PDFs name
+the page where a passage starts.
+
 With thousands of pages per person, this would need a real index, with one collection for each
 customer, or Postgres with pgvector and row-level security.
 

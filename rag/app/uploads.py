@@ -9,8 +9,9 @@ import json
 import logging
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
+from itertools import groupby
 from pathlib import PurePath
 from typing import Literal
 from uuid import UUID
@@ -128,7 +129,12 @@ class Uploads:
         return Upload(row["id"], name, read.pages, len(chunks), row["expires_at"])
 
     def _embed(self, document: Document) -> tuple[list[Chunk], np.ndarray]:
-        chunks = chunk_document(document, self._settings, self._embedder.count_tokens)
+        # Page by page, because a passage over two pages would name only the first.
+        chunks: list[Chunk] = []
+        for _, blocks in groupby(document.blocks, key=lambda block: block.page):
+            page = replace(document, blocks=list(blocks))
+            for chunk in chunk_document(page, self._settings, self._embedder.count_tokens):
+                chunks.append(replace(chunk, index=len(chunks)))
         if len(chunks) > self.limits.passages:
             raise HTTPException(400, "This PDF has too much text. Try a part of it.")
         vectors = self._embedder.embed_passages([chunk.search_text for chunk in chunks])
