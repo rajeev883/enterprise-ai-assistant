@@ -1,0 +1,18 @@
+# Caddy gets the HTTPS certificate for this name by itself, and renews it.
+{$SITE_ADDRESS} {
+	# Streamlit's own metrics are for the operator only.
+	@private path /_stcore/metrics*
+	respond @private 404
+
+	request_body {
+		max_size 1MB
+	}
+	header {
+		Strict-Transport-Security max-age=31536000
+		X-Content-Type-Options nosniff
+		X-Frame-Options SAMEORIGIN
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+	reverse_proxy ui:8501
+}

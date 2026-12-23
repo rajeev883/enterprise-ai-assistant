@@ -40,6 +40,8 @@
 - A login with Google, for a public site. `ADMIN_EMAILS` and `ALLOWED_EMAILS` say who gets
   in, and only admins see the Admin page. Each person has their own tasks, approvals and
   memory. Without the login, the UI only opens on the computer it runs on.
+- Deployment to a public server: `deploy/setup.sh` installs and updates everything on one
+  Ubuntu machine, with HTTPS through Caddy. The guide in `deploy/README.md` uses AWS.
 - **The agent service no longer reads `X-User-Id`.** With `AUTH_SECRET` set it needs a
   signed token from the UI, and without it everyone is the user `demo`.
 - CI that runs ruff, mypy and the tests.

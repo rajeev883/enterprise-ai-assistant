@@ -198,5 +198,14 @@ jobs:
           docker compose --profile agents restart agents-worker
           sleep 10
           docker compose --profile agents exec -T agents-worker true
+      - name: Check the setup for the public server
+        run: |
+          shellcheck deploy/setup.sh
+          # For the name "localhost", Caddy makes a certificate of its own.
+          echo "SITE_ADDRESS=localhost" >> .env
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile agents up -d --wait
+          curl="curl --insecure --silent --output /dev/null --retry 5 --retry-all-errors"
+          $curl --fail https://localhost/_stcore/health
+          test "$($curl --write-out '%{http_code}' https://localhost/_stcore/metrics)" = 404
       - if: failure()
         run: docker compose logs --tail 60 gateway rag agents agents-worker ui

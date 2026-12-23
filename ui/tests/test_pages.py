@@ -6,6 +6,9 @@ from datetime import UTC, datetime, timedelta
 import httpx
 from conftest import press, shown
 
+from app import login
+from app.login import Settings
+
 CITATION = {
     "number": 1,
     "title": "Expenses",
@@ -253,3 +256,14 @@ def test_the_admin_page_leads_to_the_traces_only_if_they_are_there(fake, open_pa
     fake.replies["GET /"] = {}
     links = [link.label for link in app.run().get("link_button")]
     assert links == ["Open the Grafana dashboards", "Open the traces"]
+
+
+def test_on_a_public_site_the_admin_page_has_no_links_that_only_work_locally(
+    fake, open_page, monkeypatch
+):
+    public = Settings.from_env({"PUBLIC_URL": "https://assistant.example.com"})
+    monkeypatch.setattr(login, "settings", public)
+    fake.replies["GET /api/health"] = {}
+    app = signed_in(fake, open_page)
+    assert not app.get("link_button")
+    assert "deploy/README.md" in shown(app)
