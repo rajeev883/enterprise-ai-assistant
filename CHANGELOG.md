@@ -62,6 +62,9 @@
 
 ### Fixed
 
+- A busy computer no longer makes Docker call a working service unhealthy and refuse
+  to start the agents. Health checks get 15 seconds instead of 3 to 5, and document
+  search gets 5 minutes to load its models.
 - Citations that Groq's gpt-oss models write as 【1】 are read as [1]. Document search
   removed those sentences and said it found nothing, and the agents lost their sources.
 - The gateway no longer slows to a crawl near 100 requests a second, and allows

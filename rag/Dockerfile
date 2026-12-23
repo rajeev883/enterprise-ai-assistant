@@ -15,6 +15,7 @@ RUN useradd --system rag && mkdir -p data && chown -R rag data models
 USER rag
 EXPOSE 8001
 # Loading the models takes a while on a slow disk.
-HEALTHCHECK --interval=10s --timeout=3s --start-period=120s \
-  CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=2)"]
+# The check starts a new Python, which can take several seconds on a busy computer.
+HEALTHCHECK --interval=10s --timeout=15s --retries=5 --start-period=300s \
+  CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=10)"]
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8001"]
