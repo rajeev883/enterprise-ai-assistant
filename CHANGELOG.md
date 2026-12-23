@@ -45,6 +45,8 @@
 
 ### Fixed
 
+- Citations that Groq's gpt-oss models write as 【1】 are read as [1]. Document search
+  removed those sentences and said it found nothing, and the agents lost their sources.
 - The gateway no longer slows to a crawl near 100 requests a second, and allows
   1,000 provider calls at once instead of 100.
 - An Anthropic account without credit now fails over to the next provider. Its 400

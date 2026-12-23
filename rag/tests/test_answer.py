@@ -27,6 +27,13 @@ async def test_supported_answer_has_its_citation() -> None:
     assert "Book flights" not in prompts[1]  # the checker sees only what was cited
 
 
+@pytest.mark.parametrize("cited", ["【1】", "【1†source】", "【1†L3-L5】"])
+async def test_citations_in_gpt_oss_style_are_read(cited: str) -> None:
+    answer, _ = await run(f"Hotels cost up to $200 a night{cited}.", "1: SUPPORTED")
+    assert (answer.text, answer.confidence) == ("Hotels cost up to $200 a night[1].", "high")
+    assert [c.number for c in answer.citations] == [1]
+
+
 async def test_unsupported_sentence_is_removed() -> None:
     answer, _ = await run(
         "The limit is $200 [1]. Flights are free [2].", "1: SUPPORTED\n2: UNSUPPORTED"
