@@ -24,6 +24,7 @@ class ProviderConfig(_Strict):
     api_key_env: str | None = None
     max_tokens_field: Literal["max_tokens", "max_completion_tokens"] = "max_completion_tokens"
     thought_signatures: bool = False
+    timeout_seconds: Annotated[float, Field(gt=0)] | None = None
 
     def resolve_base_url(self, env: Mapping[str, str]) -> str:
         override = env.get(self.base_url_env, "") if self.base_url_env else ""
@@ -49,6 +50,7 @@ class Target(_Strict):
 class RoutingConfig(_Strict):
     max_attempts: Annotated[int, Field(ge=1)] = 2
     retry_base_seconds: Annotated[float, Field(ge=0)] = 0.5
+    last_start_seconds: Annotated[float, Field(gt=0)] = 75
     breaker_failure_threshold: Annotated[int, Field(ge=1)] = 5
     breaker_cooldown_seconds: Annotated[float, Field(gt=0)] = 30
 

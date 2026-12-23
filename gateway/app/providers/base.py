@@ -115,6 +115,7 @@ class Provider(ABC):
     """Translates the internal format to and from one provider's HTTP API."""
 
     supports_sampling: ClassVar[bool] = True
+    timeout_seconds: float | None = None  # None leaves the client's own limit
 
     def __init__(
         self, name: str, client: httpx.AsyncClient, base_url: str, api_key: str | None = None
@@ -141,7 +142,9 @@ class Provider(ABC):
         self, path: str, body: dict[str, Any], headers: dict[str, str] | None = None
     ) -> Any:
         with self._translate_errors():
-            response = await self._client.post(self._base_url + path, json=body, headers=headers)
+            response = await self._client.post(
+                self._base_url + path, json=body, headers=headers, timeout=self._timeout()
+            )
             self._raise_for_status(response)
             return response.json()
 
@@ -151,12 +154,21 @@ class Provider(ABC):
     ) -> AsyncIterator[httpx.Response]:
         with self._translate_errors():
             async with self._client.stream(
-                "POST", self._base_url + path, json=body, headers=headers
+                "POST",
+                self._base_url + path,
+                json=body,
+                headers=headers,
+                timeout=self._timeout(),
             ) as response:
                 if response.is_error:
                     await response.aread()
                     self._raise_for_status(response)
                 yield response
+
+    def _timeout(self) -> httpx.Timeout:
+        if self.timeout_seconds is None:
+            return self._client.timeout
+        return httpx.Timeout(self.timeout_seconds, connect=self._client.timeout.connect)
 
     @contextmanager
     def _translate_errors(self) -> Iterator[None]:

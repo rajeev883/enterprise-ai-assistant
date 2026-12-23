@@ -12,6 +12,14 @@ from app.providers.openai import OpenAIProvider
 def build_provider(
     name: str, config: ProviderConfig, client: httpx.AsyncClient, env: Mapping[str, str]
 ) -> Provider:
+    provider = _adapter(name, config, client, env)
+    provider.timeout_seconds = config.timeout_seconds
+    return provider
+
+
+def _adapter(
+    name: str, config: ProviderConfig, client: httpx.AsyncClient, env: Mapping[str, str]
+) -> Provider:
     base_url = config.resolve_base_url(env)
     api_key = config.resolve_api_key(env)
     match config.type:

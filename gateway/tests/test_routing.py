@@ -7,7 +7,8 @@ import httpx
 import pytest
 
 from app.breaker import CircuitBreaker
-from app.config import GatewayConfig, load_config
+from app.config import GatewayConfig, ProviderConfig, load_config
+from app.providers import build_provider
 from app.providers.base import (
     CompletionRequest,
     Message,
@@ -35,7 +36,7 @@ FREE = {"input": 0, "output": 0}
 class Harness:
     """Each provider answers from a list of statuses or exceptions; the last one repeats."""
 
-    def __init__(self, redis, first, second=(200,), threshold=100, attempts=3):
+    def __init__(self, redis, first, second=(200,), threshold=100, attempts=3, last_start=60):
         self.scripts = {"first": list(first), "second": list(second)}
         self.calls = {"first": 0, "second": 0}
         config = GatewayConfig.model_validate(
@@ -43,6 +44,7 @@ class Harness:
                 "routing": {
                     "max_attempts": attempts,
                     "retry_base_seconds": 0,
+                    "last_start_seconds": last_start,
                     "breaker_failure_threshold": threshold,
                     "breaker_cooldown_seconds": COOLDOWN,
                 },
@@ -75,13 +77,53 @@ async def test_healthy_primary_is_used_alone(redis):
     assert harness.calls == {"first": 1, "second": 0}
 
 
-@pytest.mark.parametrize(
-    "failure", [500, 503, httpx.ReadTimeout("slow"), httpx.ConnectError("refused")]
-)
+@pytest.mark.parametrize("failure", [500, 503, httpx.ConnectError("refused")])
 async def test_a_passing_failure_is_retried_on_the_same_provider(redis, failure):
     harness = Harness(redis, first=[failure, 200])
     assert await harness.served_by() == "first"
     assert harness.calls == {"first": 2, "second": 0}
+
+
+async def test_a_timeout_moves_on_without_a_retry(redis):
+    harness = Harness(redis, first=[httpx.ReadTimeout("slow"), 200])
+    assert await harness.served_by() == "second"
+    assert harness.calls == {"first": 1, "second": 1}
+
+
+async def test_a_timeout_of_the_last_provider_is_retried(redis):
+    harness = Harness(redis, first=[401], second=[httpx.ReadTimeout("slow"), 200])
+    assert await harness.served_by() == "second"
+    assert harness.calls == {"first": 1, "second": 2}
+
+
+async def test_nothing_new_is_started_for_an_old_request(redis):
+    harness = Harness(redis, first=[503], last_start=1e-9)
+    with pytest.raises(ProviderUnavailable):
+        await harness.served_by()
+    assert harness.calls == {"first": 1, "second": 0}
+
+
+async def test_retry_delays_do_not_count_as_the_gateways_own_time(redis, monkeypatch):
+    harness = Harness(redis, first=[503, 200])
+    monkeypatch.setattr("app.routing.random.uniform", lambda *_: 0.2)
+    route, _ = await harness.router.complete("smart", REQUEST)
+    assert route.provider_seconds >= 0.2
+
+
+async def test_a_provider_can_have_its_own_time_limit():
+    limits = []
+
+    def answer(request):
+        limits.append(request.extensions["timeout"])
+        return httpx.Response(200, json=OK)
+
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(answer), timeout=httpx.Timeout(120, connect=5)
+    )
+    for own in (30, None):
+        config = ProviderConfig(type="openai", base_url="http://p", timeout_seconds=own)
+        await build_provider("p", config, client, {}).complete("m", REQUEST)
+    assert [(limit["connect"], limit["read"]) for limit in limits] == [(5, 30), (5, 120)]
 
 
 async def test_fails_over_once_the_attempts_run_out(redis):

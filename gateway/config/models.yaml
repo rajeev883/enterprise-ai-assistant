@@ -1,12 +1,16 @@
 # How failures are handled.
-#   max_attempts               tries per provider, including the first
+#   max_attempts               tries per provider, including the first. A timeout is
+#                              tried again only if no provider comes after it
 #   retry_base_seconds         the wait before retry n is random, between 0 and
 #                              retry_base_seconds * 2^(n-1)
+#   last_start_seconds         once a request is this old, no other try or provider
+#                              is started, so a long chain can't add up
 #   breaker_failure_threshold  failures in a row before a provider is skipped
 #   breaker_cooldown_seconds   how long it is skipped before one probe request
 routing:
   max_attempts: 2
   retry_base_seconds: 0.5
+  last_start_seconds: 75
   breaker_failure_threshold: 5
   breaker_cooldown_seconds: 30
 
@@ -16,6 +20,9 @@ routing:
 #                     environment, the provider counts as not configured.
 #   base_url_env      env var that overrides base_url
 #   max_tokens_field  (openai type) request field that carries the token limit
+#   timeout_seconds   longest wait for the next piece of an answer. Without
+#                     streaming the answer comes in one piece, so it must cover
+#                     all of it. Left out, it is PROVIDER_TIMEOUT_SECONDS in .env
 #   thought_signatures  (openai type) true if tool calls must be sent back with
 #                     the signature they came with, as Gemini requires
 providers:
@@ -24,16 +31,19 @@ providers:
     base_url: https://api.openai.com/v1
     base_url_env: OPENAI_BASE_URL
     api_key_env: OPENAI_API_KEY
+    timeout_seconds: 90
   anthropic:
     type: anthropic
     base_url: https://api.anthropic.com
     base_url_env: ANTHROPIC_BASE_URL
     api_key_env: ANTHROPIC_API_KEY
+    timeout_seconds: 90
   # Gemini has an OpenAI-compatible API, so it reuses the OpenAI adapter.
   gemini:
     type: openai
     base_url: https://generativelanguage.googleapis.com/v1beta/openai
     api_key_env: GEMINI_API_KEY
+    timeout_seconds: 30
     max_tokens_field: max_tokens
     thought_signatures: true
   # Groq (GroqCloud, not xAI's Grok) runs open models behind the same API shape.
@@ -41,6 +51,7 @@ providers:
     type: openai
     base_url: https://api.groq.com/openai/v1
     api_key_env: GROQ_API_KEY
+    timeout_seconds: 30
   ollama:
     type: ollama
     base_url: http://localhost:11434
