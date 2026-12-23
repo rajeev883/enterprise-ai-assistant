@@ -20,5 +20,14 @@
 		Referrer-Policy strict-origin-when-cross-origin
 		-Server
 	}
-	reverse_proxy ui:8501
+	# Plain HTML, so that it can be read without JavaScript and without signing in.
+	handle /privacy {
+		root * /srv/site
+		rewrite * /privacy.html
+		templates
+		file_server
+	}
+	handle {
+		reverse_proxy ui:8501
+	}
 }

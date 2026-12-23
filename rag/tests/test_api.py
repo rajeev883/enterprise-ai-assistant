@@ -85,6 +85,25 @@ async def test_gateway_limits_are_passed_on(
     assert "GATEWAY_API_KEY" in response.json()["detail"]
 
 
+@pytest.mark.parametrize("path", ["/ask", "/ask/stream"])
+@pytest.mark.parametrize(
+    ("body", "models"),
+    [({}, ["smart", "cheap"]), ({"private": True}, ["private-smart", "private-cheap"])],
+)
+async def test_a_private_question_uses_only_the_private_models(
+    client: httpx.AsyncClient, gateway: FakeGateway, path: str, body: dict, models: list[str]
+) -> None:
+    await add(client, ("a.md", EXPENSES))
+    gateway.reply = lambda sent: (
+        "1: SUPPORTED"
+        if "Claims:" in sent["messages"][1]["content"]
+        else "Hotels cost 200 dollars [1]."
+    )
+    response = await client.post(path, json={"question": "What do hotels cost?"} | body)
+    assert "200 dollars" in response.text
+    assert [sent["model"] for sent in gateway.requests] == models
+
+
 async def ask_live(client: httpx.AsyncClient) -> list[dict]:
     response = await client.post("/ask/stream", json={"question": "What do hotels cost?"})
     assert response.status_code == 200

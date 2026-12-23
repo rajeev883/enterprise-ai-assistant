@@ -51,16 +51,15 @@ def passage_count() -> int:
 
 
 def ask(question: str) -> Iterator[str | dict[str, Any]]:
-    """The draft in pieces, then the checked answer."""
-    return _answer("/ask/stream", question)
+    """The draft in pieces, then the checked answer. Guests' questions stay away from free
+    AI plans that learn from them, or that may not serve every country."""
+    return _answer("/ask/stream", {"question": question, "private": login.is_guest()})
 
 
-def _answer(path: str, question: str, audience: str = "") -> Iterator[str | dict[str, Any]]:
+def _answer(path: str, body: dict[str, Any], audience: str = "") -> Iterator[str | dict[str, Any]]:
     with (
         tracing.action("question") as headers,
-        _request(
-            DOCUMENTS, "POST", path, audience, json={"question": question}, headers=headers
-        ) as response,
+        _request(DOCUMENTS, "POST", path, audience, json=body, headers=headers) as response,
     ):
         for line in response.iter_lines():
             event = json.loads(line)
@@ -98,7 +97,7 @@ def delete_upload(upload_id: str) -> None:
 
 
 def ask_upload(upload_id: str, question: str) -> Iterator[str | dict[str, Any]]:
-    return _answer(f"/uploads/{quote(upload_id, safe='')}/ask/stream", question, _OWN)
+    return _answer(f"/uploads/{quote(upload_id, safe='')}/ask/stream", {"question": question}, _OWN)
 
 
 # --- agents ---

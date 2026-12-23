@@ -4,7 +4,7 @@ from typing import Any
 
 import streamlit as st
 
-from app import services
+from app import guests, login, services
 from app.chat import bubble, show_checked, stream
 from app.services import Problem
 from app.text import plain, show_problem
@@ -42,7 +42,7 @@ def page() -> None:
         _answer(chosen["id"], chat[-1])
         st.rerun()
 
-    left = own["questions_left"]
+    left = _questions_left(own)
     with st.bottom:
         typed = st.chat_input(
             f"Ask about {chosen['name']}" if left else "No questions left for today",
@@ -55,6 +55,13 @@ def page() -> None:
         st.rerun()
 
 
+def _questions_left(own: dict[str, Any]) -> int:
+    left = int(own["questions_left"])
+    if login.is_guest() and (of_guest := guests.left()) is not None:
+        return min(left, of_guest)  # a guest's questions here and in the chat count together
+    return left
+
+
 def _privacy(own: dict[str, Any]) -> None:
     st.caption(
         f":material/lock: Other visitors can't see your PDF. Its text is deleted after "
@@ -62,6 +69,8 @@ def _privacy(own: dict[str, Any]) -> None:
         "answer a question, the matching passages go to an AI provider that doesn't train on "
         "them. Please don't upload anything secret."
     )
+    if login.is_guest():
+        st.caption(":material/info: As a guest, you lose your PDF when you reload the page.")
 
 
 def _uploader(own: dict[str, Any]) -> None:
@@ -137,6 +146,8 @@ def _show(turn: dict[str, Any]) -> None:
 def _answer(id_: str, turn: dict[str, Any]) -> None:
     with bubble("assistant"):
         try:
-            turn["answer"] = stream(services.ask_upload(id_, turn["question"]), "Reading your PDF")
+            with guests.question():
+                parts = services.ask_upload(id_, turn["question"])
+                turn["answer"] = stream(parts, "Reading your PDF")
         except Problem as problem:
             turn["problem"] = problem

@@ -6,6 +6,7 @@ its own: it only calls the other services.
 | Page | What it does |
 |---|---|
 | Chat | Answers questions from the documents, with their sources, or gives the agents a task and shows their steps and approvals |
+| Your PDF | Takes a PDF of yours and answers questions about it. Only you can see it, for 24 hours |
 | Tasks | Every earlier task, its result, and all that was recorded about it |
 | Memory | What the assistant remembers about you, with a delete button for each item |
 | Admin | Teams, keys, budgets, usage, and a link to Grafana |
@@ -60,6 +61,21 @@ Start the containers again with `docker compose --profile agents up -d --build -
 something is missing, the page says what. Open the site at exactly the address in
 `PUBLIC_URL`: with `127.0.0.1` in place of `localhost`, the login doesn't work.
 
+## Let guests try it
+
+With `GUEST_QUESTIONS=5` in `.env`, the front page gets a **Try it** button. A guest needs no
+account and can ask 5 questions a day, about the documents or an own PDF. The agents, tasks and memory stay for
+people who sign in. All guests together get `GUEST_QUESTIONS_TOTAL` questions a day, 30 unless
+you change it. A question takes two AI requests, and a free plan may allow only 100 a day.
+
+A guest is recognised by the network address, which has limits: people in one office may
+share an allowance, and somebody who changes networks gets a new one. The total holds in any
+case.
+
+The public site has a privacy page at `/privacy`, for guests and for Google's **Branding** page.
+Its text is in `deploy/site/privacy.html`. Change it when you change what is stored or which AI
+providers are used.
+
 What was done as `demo` stays with `demo`. Each person starts with no tasks and no memory.
 
 ## Settings
@@ -77,6 +93,9 @@ What was done as `demo` stays with `demo`. Each person starts with no tasks and 
 | `AUTH_SECRET` | none | Signs the login cookie and the tokens for the agent service |
 | `ADMIN_EMAILS`, `ALLOWED_EMAILS` | none | Who sees the Admin page, and who else may sign in |
 | `PUBLIC_URL` | `http://localhost:8501` | The address that people open |
+| `GUEST_QUESTIONS` | `0` | Questions a day for each guest. 0 lets no guests in |
+| `GUEST_QUESTIONS_TOTAL` | `30` | Questions a day for all guests together |
+| `REDIS_URL` | `redis://localhost:6379/2` | Where guests' questions are counted |
 | `OIDC_METADATA_URL` | Google's | Another OpenID Connect provider instead of Google |
 
 ## Files
@@ -84,12 +103,13 @@ What was done as `demo` stays with `demo`. Each person starts with no tasks and 
 | Path | Contents |
 |---|---|
 | `main.py` | The list of pages, once `login.py` lets the person in |
-| `app/login.py` | Who is signed in, what they may see, and the token for the agent service |
+| `app/login.py` | Who is signed in, what they may see, and the token for the other services |
+| `app/guests.py` | How much guests may ask |
 | `app/start.py` | Writes Streamlit's login settings from the environment, then starts it |
 | `app/services.py` | All calls to other services, and what to tell a person when one fails |
 | `app/tracing.py` | Starts a trace for each question, task and decision |
 | `app/text.py` | Makes text from models and documents safe to show |
-| `app/chat.py`, `tasks.py`, `memory.py`, `admin.py` | The pages |
+| `app/chat.py`, `uploads.py`, `tasks.py`, `memory.py`, `admin.py` | The pages |
 | `app/run_view.py`, `steps.py`, `approval_card.py` | One task: progress, steps, approval |
 
 The reasoning is in [docs/ui-design.md](../docs/ui-design.md).
@@ -105,6 +125,8 @@ pytest
 ruff check . && mypy
 python -m app.start
 ```
+
+`tests/test_guests.py` needs an empty Redis database for some tests, named in `TEST_REDIS_URL`.
 
 The tests run the pages without a browser, against faked services. `tests/test_e2e.py`
 uses the real ones with a stand-in model, and only runs when `E2E` is set. The last CI

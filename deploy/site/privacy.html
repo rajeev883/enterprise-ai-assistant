@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy – Company assistant</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 1.05rem/1.6 system-ui, sans-serif; max-width: 42rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+  h1 { line-height: 1.2; }
+  h2 { font-size: 1.2rem; margin-top: 2.2rem; }
+  li { margin: .4rem 0; }
+</style>
+</head>
+<body>
+<p><a href="/">Company assistant</a></p>
+<h1>Privacy</h1>
+<p>Company assistant is a personal portfolio project. It answers questions from example
+company documents, and AI agents can work on example tasks. It is not a commercial service.
+There is no advertising, no visitor tracking, and nothing is sold.</p>
+<p><strong>In short: please don't type anything private, secret or personal.</strong> What you
+type is sent to an AI provider to answer it.</p>
+
+<h2>If you try it as a guest</h2>
+<ul>
+  <li>You need no account, and we don't ask who you are.</li>
+  <li>Guests can ask only a few questions a day. To count them, we store a scrambled form (a
+  keyed hash) of your network address, and delete it after 24 hours.</li>
+  <li>We don't save your questions or the answers. They are gone when you close or reload the
+  page.</li>
+</ul>
+
+<h2>If you upload a PDF</h2>
+<ul>
+  <li>We never save the file itself. We save its text, its name and numbers made from the text
+  that make it searchable, on our own server.</li>
+  <li>No other visitor can see your PDF, and it never becomes part of the example documents. The
+  person who runs this site could technically read the text in the database.</li>
+  <li>All of it is deleted after 24 hours, or at once when you press Delete. If you are a guest and
+  reload the page, you can no longer reach your PDF, and it is deleted after the 24 hours.</li>
+  <li>When you ask about your PDF, your question and the matching parts of the text go to Groq or
+  Cloudflare, also if you are signed in. We don't save the questions or the answers.</li>
+  <li>To keep the daily limits, we count uploads and questions per account number, or per random
+  number for guests. These counts are deleted within three days.</li>
+</ul>
+
+<h2>If you sign in with Google</h2>
+<ul>
+  <li>Google tells us your name, email address, profile picture and an account number. We use
+  the email address to check that you are invited, and the account number to keep your tasks
+  apart from other people's. We get no access to your email, files or anything else in your
+  Google account.</li>
+  <li>A cookie keeps you signed in for up to 30 days, or until you sign out. It holds these
+  account details. We don't store your name, address or picture in our database.</li>
+  <li>If you give the agents a task, we save the task, its steps and result, and what the
+  assistant remembers about you, under your account number. The emails that agents send here are
+  only simulated. You can delete what it remembers on the Memory page. The rest stays until you
+  ask us to delete it, or until this demo ends.</li>
+  <li>We don't use details from your Google account to train AI models, and don't pass them to AI
+  providers.</li>
+</ul>
+
+<h2>Who else gets what you type</h2>
+<p>Questions and tasks, with matching parts of the documents, go to one of these AI
+providers:</p>
+<ul>
+  <li><strong>Guests' questions, and everything about an uploaded PDF,</strong> go only to Groq or Cloudflare. Their terms say that they
+  don't train AI models on them. If something goes wrong or they suspect misuse, Groq may keep a
+  question for up to 30 days.</li>
+  <li><strong>Questions and tasks of people who are signed in</strong>, except about their own PDF, can also go to free plans of
+  Google Gemini and OpenRouter. These may use what you type to improve their products or train AI
+  models, and at Google, people may read it.</li>
+</ul>
+<p>The website runs on a server of Amazon Web Services in Mumbai, India. We share nothing with
+anybody else, unless the law requires it.</p>
+
+<h2>Technical records</h2>
+<p>We record when a question was asked, how long the answer took, which AI model wrote it and what
+it cost, without your question or your name. If something breaks, an error record can contain
+your network address or part of an error message. Old error records are overwritten by new
+ones. The page uses only the cookies it needs to work.</p>
+
+<h2>Your choices</h2>
+<p>To see or delete what is stored about you, or to ask anything about this page,
+{{$contact := env "CONTACT_EMAIL"}}{{if $contact}}write to
+<a href="mailto:{{$contact | html}}">{{$contact | html}}</a>.{{else}}contact the author through
+<a href="https://github.com/rajeev883/enterprise-ai-assistant">the project's page on GitHub</a>.
+Don't put private details in a public message there.{{end}}
+You can also remove this site from your Google account at
+<a href="https://myaccount.google.com/connections">myaccount.google.com/connections</a>.</p>
+<p>This demo isn't meant for anyone under 18.</p>
+<p>Last changed on 23 December 2026.</p>
+</body>
+</html>

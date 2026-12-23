@@ -26,6 +26,9 @@ around Ubuntu's own firewall. Grafana, Jaeger and the admin API are reached thro
 Caddy gets and renews the certificate by itself, where Nginx needs a second tool. It also
 hides Streamlit's metrics and refuses requests over 1 MB, or 6 MB where a PDF is uploaded.
 
+Caddy also serves the privacy page as plain HTML. A Streamlit page is empty until its JavaScript
+runs, so a crawler or a reviewer's tool might see nothing there.
+
 ## A setup script that can run again
 
 Each step first checks if it is already done, so the same command installs, updates and

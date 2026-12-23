@@ -66,6 +66,9 @@ class Question(BaseModel):
     question: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=3, max_length=2000)
     ]
+    private: bool = Field(
+        default=False, description="Use only AI providers that don't train on what they get"
+    )
 
 
 class SourceOut(BaseModel):
@@ -272,7 +275,12 @@ async def ask(body: Question, request: Request) -> AnswerOut:
     state = request.app.state
     with _measured():
         passages = await _search(state.retriever, state.passages, body.question)
-        return AnswerOut.of(await state.answerer.answer(body.question, passages))
+        return AnswerOut.of(await _answerer(state, body).answer(body.question, passages))
+
+
+def _answerer(state: Any, body: Question) -> Answerer:
+    chosen: Answerer = state.private_answerer if body.private else state.answerer
+    return chosen
 
 
 async def _search(retriever: Retriever, limit: int, question: str) -> list[Passage]:
@@ -302,7 +310,7 @@ async def ask_stream(body: Question, request: Request) -> StreamingResponse:
     `{"draft": "..."}` is a piece of text that nobody has checked yet. The last line is
     `{"answer": {...}}`, as `/ask` returns it, or `{"error": {...}}`.
     """
-    return _streamed(_answer_lines(request.app.state, body.question))
+    return _streamed(_answer_lines(request.app.state, body))
 
 
 def _streamed(lines: AsyncIterator[str]) -> StreamingResponse:
@@ -314,13 +322,13 @@ def _streamed(lines: AsyncIterator[str]) -> StreamingResponse:
 
 
 async def _answer_lines(
-    state: Any, question: str, own_pdf: Retriever | None = None
+    state: Any, body: Question, own_pdf: Retriever | None = None
 ) -> AsyncIterator[str]:
-    answerer: Answerer = state.private_answerer if own_pdf else state.answerer
+    answerer = state.private_answerer if own_pdf else _answerer(state, body)
     try:
         with _measured():
-            passages = await _search(own_pdf or state.retriever, state.passages, question)
-            async for part in answerer.answer_live(question, passages, state.stream):
+            passages = await _search(own_pdf or state.retriever, state.passages, body.question)
+            async for part in answerer.answer_live(body.question, passages, state.stream):
                 if isinstance(part, Answer):
                     answer = AnswerOut.of(part)
                     if own_pdf:
@@ -394,7 +402,7 @@ async def ask_upload(
     own: Uploads = request.app.state.uploads
     document = await own.open(person, id)
     await own.take_question(person)
-    lines = _answer_lines(request.app.state, body.question, document)
+    lines = _answer_lines(request.app.state, body, document)
     return _streamed(_give_back_on_error(lines, own, person))
 
 

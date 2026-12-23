@@ -10,9 +10,12 @@ if login.enter():
     pages = [
         st.Page(chat.page, title="Chat", icon=":material/forum:", url_path="chat", default=True),
         st.Page(uploads.page, title="Your PDF", icon=":material/upload_file:", url_path="your-pdf"),
-        st.Page(tasks.page, title="Tasks", icon=":material/checklist:", url_path="tasks"),
-        st.Page(memory.page, title="Memory", icon=":material/psychology:", url_path="memory"),
     ]
+    if not login.is_guest():
+        pages += [
+            st.Page(tasks.page, title="Tasks", icon=":material/checklist:", url_path="tasks"),
+            st.Page(memory.page, title="Memory", icon=":material/psychology:", url_path="memory"),
+        ]
     if login.is_admin():
         icon = ":material/admin_panel_settings:"
         pages.append(st.Page(admin.page, title="Admin", icon=icon, url_path="admin"))
