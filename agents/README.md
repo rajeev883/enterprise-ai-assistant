@@ -152,6 +152,6 @@ ruff check . && mypy
 ```
 
 The tests use a scripted model and need no keys. Those for whole runs need Postgres
-and are skipped unless `TEST_DATABASE_URL` is set, as described in the main README.
+and are skipped unless `TEST_DATABASE_URL` is set, as described in the [gateway's README](../gateway/README.md#development).
 On Windows, run them in Docker or WSL: the Postgres driver doesn't work with Windows'
 default event loop.
