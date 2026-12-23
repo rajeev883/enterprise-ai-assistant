@@ -8,8 +8,10 @@ import pytest
 from conftest import press, shown
 from redis import Redis
 from test_login import COMPLETE, SECRET
+from test_pages import ndjson
+from test_uploads import own
 
-from app import guests, login, services
+from app import guests, login, services, uploads
 from app.services import Problem
 
 OPEN = COMPLETE | {
@@ -65,12 +67,12 @@ def test_without_the_setting_there_is_no_guest_demo(visit):
     assert "Try it" not in [button.label for button in app.button]
 
 
-def test_a_guest_gets_only_the_chat_and_only_questions(visit, fake, no_redis):
+def test_a_guest_gets_only_questions(visit, fake, no_redis):
     app, pages = visit(OPEN)
     assert pages == []
     assert "https://assistant.example.com/privacy" in shown(app)
     press(app, "Try it")
-    assert pages == ["Chat"]
+    assert pages == ["Chat", "Your PDF"]
     assert not app.segmented_control
     assert "You are a guest" in shown(app)
     assert not any("/approvals" in call for call, _ in fake.requests)
@@ -82,7 +84,7 @@ def test_somebody_without_an_invitation_can_still_be_a_guest(visit, no_redis):
     app, pages = visit(OPEN, "stranger@other.org")
     assert "You don't have access" in shown(app)
     press(app, "Try it")
-    assert pages == ["Chat"]
+    assert pages == ["Chat", "Your PDF"]
 
 
 def test_an_old_guest_visit_ends_when_the_demo_is_turned_off(monkeypatch, guest):
@@ -218,3 +220,17 @@ def test_without_redis_guests_have_to_wait(guest, no_redis, fake):
     assert guests.left() is None
     with pytest.raises(Problem, match="isn't available"), guests.question():
         pytest.fail("the question went through")
+
+
+def test_a_question_about_an_own_pdf_is_one_of_the_guests_questions(fake, guest, redis):
+    fake.replies["GET /uploads"] = own("lease")
+    fake.replies["POST /uploads/id-lease/ask/stream"] = ndjson({"answer": ANSWER})
+    turn = {"question": "What is the rent?"}
+    uploads._answer("id-lease", turn)
+    assert "answer" in turn
+    assert guests.left() == uploads._questions_left(own("lease")) == 1
+    guests.spend()
+    refused = {"question": "And the deposit?"}
+    uploads._answer("id-lease", refused)
+    assert "used your guest questions" in refused["problem"].title
+    assert len(fake.sent("POST /uploads/id-lease/ask/stream")) == 1

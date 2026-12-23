@@ -6,6 +6,7 @@ its own: it only calls the other services.
 | Page | What it does |
 |---|---|
 | Chat | Answers questions from the documents, with their sources, or gives the agents a task and shows their steps and approvals |
+| Your PDF | Takes a PDF of yours and answers questions about it. Only you can see it, for 24 hours |
 | Tasks | Every earlier task, its result, and all that was recorded about it |
 | Memory | What the assistant remembers about you, with a delete button for each item |
 | Status | Which services run, requests to the AI models, success rate, speed, cost, who answered, and ratings. For admins only |
@@ -64,7 +65,7 @@ something is missing, the page says what. Open the site at exactly the address i
 ## Let guests try it
 
 With `GUEST_QUESTIONS=5` in `.env`, the front page gets a **Try it** button. A guest needs no
-account and can ask the documents 5 questions a day. The agents, tasks and memory stay for
+account and can ask 5 questions a day, about the documents or an own PDF. The agents, tasks and memory stay for
 people who sign in. All guests together get `GUEST_QUESTIONS_TOTAL` questions a day, 30 unless
 you change it. A question takes two AI requests, and a free plan may allow only 100 a day.
 
@@ -103,13 +104,13 @@ What was done as `demo` stays with `demo`. Each person starts with no tasks and 
 | Path | Contents |
 |---|---|
 | `main.py` | The list of pages, once `login.py` lets the person in |
-| `app/login.py` | Who is signed in, what they may see, and the token for the agent service |
+| `app/login.py` | Who is signed in, what they may see, and the token for the other services |
 | `app/guests.py` | How much guests may ask |
 | `app/start.py` | Writes Streamlit's login settings from the environment, then starts it |
 | `app/services.py` | All calls to other services, and what to tell a person when one fails |
 | `app/tracing.py` | Starts a trace for each question, task and decision |
 | `app/text.py` | Makes text from models and documents safe to show |
-| `app/chat.py`, `tasks.py`, `memory.py`, `admin.py` | The pages |
+| `app/chat.py`, `uploads.py`, `tasks.py`, `memory.py`, `admin.py` | The pages |
 | `app/status.py` | The Status page |
 | `app/details.py` | Under an answer: how it was made, and the thumbs |
 | `app/run_view.py`, `steps.py`, `approval_card.py` | One task: progress, steps, approval |

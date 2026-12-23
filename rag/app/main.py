@@ -8,21 +8,25 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Annotated, Any
+from urllib.parse import unquote
+from uuid import UUID
 
 import asyncpg
 import chromadb
 import chromadb.errors
 import httpx
 from chromadb.api import ClientAPI
-from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
+from fastapi import FastAPI, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field, StringConstraints
 
 from app import db, ratings, telemetry, tracing
 from app.answer import Answer, Answerer
+from app.auth import CurrentPerson, Person
 from app.config import Settings
 from app.details import Record
 from app.details import start as start_record
@@ -32,6 +36,7 @@ from app.ingest import Ingestor, open_keywords
 from app.models import Embedder, LocalEmbedder, LocalReranker, Reranker
 from app.retrieval import Passage, Retriever
 from app.store import VectorStore
+from app.uploads import Limits, Upload, Uploads
 
 logger = logging.getLogger("rag")
 
@@ -57,6 +62,7 @@ class Overrides:
     reranker: Reranker | None = None
     chroma: ClientAPI | None = None
     transport: httpx.AsyncBaseTransport | None = None  # stands in for the gateway
+    limits: Limits = field(default_factory=Limits)
 
 
 class Question(BaseModel):
@@ -149,9 +155,7 @@ class AnswerOut(BaseModel):
     )
     citations: list[CitationOut]
     removed: list[str] = Field(description="Sentences left out because no passage supports them")
-    private: bool = Field(
-        default=False, description="From somebody's own document, so never stored"
-    )
+    private: bool = Field(default=False, description="From somebody's own PDF, so never stored")
     details: DetailsOut | None = Field(default=None, description="How the answer was made")
 
     @classmethod
@@ -172,6 +176,30 @@ class AnswerOut(BaseModel):
             removed=answer.removed,
             details=DetailsOut.of(record, answer) if record else None,
         )
+
+
+class UploadOut(BaseModel):
+    id: UUID
+    name: str
+    pages: int
+    passages: int
+    expires_at: datetime
+
+    @classmethod
+    def of(cls, upload: Upload) -> "UploadOut":
+        return cls(**vars(upload))
+
+
+class UploadsOut(BaseModel):
+    """A person's PDFs, and what they may still do today."""
+
+    files: list[UploadOut]
+    max_files: int
+    max_megabytes: int
+    max_pages: int
+    hours: int
+    uploads_left: int
+    questions_left: int
 
 
 class IngestOut(BaseModel):
@@ -217,6 +245,8 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
                 gateway.complete, config.private_answer_model, config.private_verify_model
             )
             app.state.stream = gateway.stream
+            app.state.auth_secret = config.auth_secret
+            app.state.uploads = Uploads(pool, embedder, reranker, config.chunks, given.limits)
             app.state.ingestor = Ingestor(
                 pool,
                 store,
@@ -228,7 +258,9 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
             )
             forgetting = asyncio.create_task(ratings.keep_forgetting(pool))
             logger.info("ready with %d passages", len(keywords))
+            cleaning = asyncio.create_task(app.state.uploads.clean_up_regularly())
             yield
+            cleaning.cancel()
             forgetting.cancel()
         tracing.stop()
 
@@ -239,6 +271,10 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
     app.add_api_route("/ask", ask, methods=["POST"], response_model=AnswerOut)
     app.add_api_route("/ask/stream", ask_stream, methods=["POST"], response_model=None)
     app.add_api_route("/sources/{id}", source, methods=["GET"], response_model=SourceOut)
+    app.add_api_route("/uploads", uploads, methods=["GET"], response_model=UploadsOut)
+    app.add_api_route("/uploads", add_upload, methods=["POST"], response_model=UploadOut)
+    app.add_api_route("/uploads/{id}", delete_upload, methods=["DELETE"], status_code=204)
+    app.add_api_route("/uploads/{id}/ask/stream", ask_upload, methods=["POST"], response_model=None)
     app.include_router(ratings.router)
     app.add_exception_handler(GatewayError, _on_gateway_error)
     for error in _STORE_ERRORS:
@@ -290,7 +326,7 @@ async def ask(body: Question, request: Request) -> AnswerOut:
     state = request.app.state
     with _measured():
         record = start_record()
-        passages = await _search(state, body.question)
+        passages = await _search(state.retriever, state.passages, body.question)
         record.searched(passages)
         return AnswerOut.of(await _answerer(state, body).answer(body.question, passages), record)
 
@@ -300,12 +336,9 @@ def _answerer(state: Any, body: Question) -> Answerer:
     return chosen
 
 
-async def _search(state: Any, question: str) -> list[Passage]:
+async def _search(retriever: Retriever, limit: int, question: str) -> list[Passage]:
     with telemetry.stage("retrieve"):
-        found: list[Passage] = await asyncio.to_thread(
-            state.retriever.retrieve, question, state.passages
-        )
-    return found
+        return await asyncio.to_thread(retriever.retrieve, question, limit)
 
 
 @contextmanager
@@ -330,23 +363,32 @@ async def ask_stream(body: Question, request: Request) -> StreamingResponse:
     `{"draft": "..."}` is a piece of text that nobody has checked yet. The last line is
     `{"answer": {...}}`, as `/ask` returns it, or `{"error": {...}}`.
     """
+    return _streamed(_answer_lines(request.app.state, body))
+
+
+def _streamed(lines: AsyncIterator[str]) -> StreamingResponse:
     return StreamingResponse(
-        _answer_lines(request.app.state, body),
+        lines,
         media_type="application/x-ndjson",
         headers={"cache-control": "no-cache", "x-accel-buffering": "no"},
     )
 
 
-async def _answer_lines(state: Any, body: Question) -> AsyncIterator[str]:
+async def _answer_lines(
+    state: Any, body: Question, own_pdf: Retriever | None = None
+) -> AsyncIterator[str]:
+    answerer = state.private_answerer if own_pdf else _answerer(state, body)
     try:
         with _measured():
             record = start_record()
-            passages = await _search(state, body.question)
+            passages = await _search(own_pdf or state.retriever, state.passages, body.question)
             record.searched(passages)
-            answerer = _answerer(state, body)
             async for part in answerer.answer_live(body.question, passages, state.stream):
                 if isinstance(part, Answer):
-                    yield _line({"answer": AnswerOut.of(part, record).model_dump()})
+                    answer = AnswerOut.of(part, record)
+                    if own_pdf:
+                        _make_private(answer)
+                    yield _line({"answer": answer.model_dump()})
                 else:
                     yield _line({"draft": part})
     except GatewayError as exc:
@@ -370,6 +412,68 @@ async def source(id: str, request: Request) -> SourceOut:
     if id not in found:
         raise HTTPException(404, "No such passage. Its document may have changed since.")
     return SourceOut.of(id, found[id])
+
+
+# --- people's own PDFs ---
+
+
+async def uploads(person: CurrentPerson, request: Request) -> UploadsOut:
+    own: Uploads = request.app.state.uploads
+    limits = own.limits
+    return UploadsOut(
+        files=[UploadOut.of(upload) for upload in await own.of(person)],
+        max_files=limits.files_of(person),
+        max_megabytes=limits.megabytes,
+        max_pages=limits.pages,
+        hours=limits.hours,
+        uploads_left=await own.left_today(person, "upload"),
+        questions_left=await own.left_today(person, "question"),
+    )
+
+
+async def add_upload(
+    person: CurrentPerson, request: Request, x_file_name: Annotated[str, Header()] = ""
+) -> UploadOut:
+    """The body is the PDF itself. A form would be written to a temporary file on the way.
+    The name is percent-encoded in a header, because addresses end up in logs and traces.
+    """
+    own: Uploads = request.app.state.uploads
+    content = bytearray()
+    async for part in request.stream():
+        content += part
+        if len(content) > own.limits.megabytes * 1024 * 1024:
+            raise HTTPException(413, f"This PDF is larger than {own.limits.megabytes} MB.")
+    return UploadOut.of(await own.add(person, unquote(x_file_name), bytes(content)))
+
+
+async def delete_upload(id: UUID, person: CurrentPerson, request: Request) -> None:
+    await request.app.state.uploads.delete(person, id)
+
+
+async def ask_upload(
+    id: UUID, body: Question, person: CurrentPerson, request: Request
+) -> StreamingResponse:
+    """Ask about one's own PDF. The lines are those of `/ask/stream`."""
+    own: Uploads = request.app.state.uploads
+    document = await own.open(person, id)
+    await own.take_question(person)
+    lines = _answer_lines(request.app.state, body, document)
+    return _streamed(_give_back_on_error(lines, own, person))
+
+
+async def _give_back_on_error(
+    lines: AsyncIterator[str], own: Uploads, person: Person
+) -> AsyncIterator[str]:
+    async for line in lines:
+        if "error" in json.loads(line):
+            await own.give_back_question(person)
+        yield line
+
+
+def _make_private(answer: AnswerOut) -> None:
+    answer.private = True
+    for citation in answer.citations:
+        citation.link = ""  # /sources only has the shared documents
 
 
 async def _on_gateway_error(_: Request, exc: Exception) -> JSONResponse:

@@ -30,6 +30,20 @@ type is sent to an AI provider to answer it.</p>
   you close or reload the page.</li>
 </ul>
 
+<h2>If you upload a PDF</h2>
+<ul>
+  <li>We never save the file itself. We save its text, its name and numbers made from the text
+  that make it searchable, on our own server.</li>
+  <li>No other visitor can see your PDF, and it never becomes part of the example documents. The
+  person who runs this site could technically read the text in the database.</li>
+  <li>All of it is deleted after 24 hours, or at once when you press Delete. If you are a guest and
+  reload the page, you can no longer reach your PDF, and it is deleted after the 24 hours.</li>
+  <li>When you ask about your PDF, your question and the matching parts of the text go to Groq or
+  Cloudflare, also if you are signed in. We don't save the questions or the answers.</li>
+  <li>To keep the daily limits, we count uploads and questions per account number, or per random
+  number for guests. These counts are deleted within three days.</li>
+</ul>
+
 <h2>If you rate an answer</h2>
 <p>A thumb up or down saves your rating, the question, the answer and the time, so that we can
 find and correct bad answers. It doesn't save who you are. Only the person who runs this site sees
@@ -57,10 +71,10 @@ your own document, only the thumb and the time are saved.</p>
 <p>Questions and tasks, with matching parts of the documents, go to one of these AI
 providers:</p>
 <ul>
-  <li><strong>Guests' questions</strong> go only to Groq or Cloudflare. Their terms say that they
+  <li><strong>Guests' questions, and everything about an uploaded PDF,</strong> go only to Groq or Cloudflare. Their terms say that they
   don't train AI models on them. If something goes wrong or they suspect misuse, Groq may keep a
   question for up to 30 days.</li>
-  <li><strong>Questions and tasks of people who are signed in</strong> can also go to free plans of
+  <li><strong>Questions and tasks of people who are signed in</strong>, except about their own PDF, can also go to free plans of
   Google Gemini and OpenRouter. These may use what you type to improve their products or train AI
   models, and at Google, people may read it.</li>
 </ul>

@@ -114,8 +114,8 @@ would not do: it runs out after an hour, while the login goes on. Both services 
 secret, which is simple, but means that the agent service could make tokens too. A larger
 system would sign with a private key that only the login service has.
 
-Document search takes no token, because all users see the same documents. It has no public
-port.
+Document search takes a token of its own kind for people's own PDFs. The shared documents need
+none, because all users see the same ones. It has no public port.
 
 ## Without a login, only this computer
 

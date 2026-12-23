@@ -218,6 +218,12 @@ jobs:
           curl="curl --insecure --silent --output /dev/null --retry 5 --retry-all-errors"
           $curl --fail https://localhost/_stcore/health
           test "$($curl --write-out '%{http_code}' https://localhost/_stcore/metrics)" = 404
+          # A PDF of up to 5 MB gets through to the UI, which has no session for it. More doesn't.
+          head -c 5000000 /dev/zero > 5mb && head -c 7000000 /dev/zero > 7mb
+          to=https://localhost/_stcore
+          test "$($curl --write-out '%{http_code}' -X PUT -F file=@5mb $to/upload_file/a/b)" = 403
+          test "$($curl --write-out '%{http_code}' -X PUT -F file=@7mb $to/upload_file/a/b)" = 413
+          test "$($curl --write-out '%{http_code}' -X PUT -F file=@5mb $to/other)" = 413
           curl --insecure --fail --silent https://localhost/privacy | grep "try it as a guest"
       - if: failure()
         run: docker compose logs --tail 60 gateway rag agents agents-worker ui

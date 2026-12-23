@@ -2,13 +2,14 @@
 
 import streamlit as st
 
-from app import admin, chat, login, memory, status, tasks
+from app import admin, chat, login, memory, status, tasks, uploads
 
 st.set_page_config(page_title="Company assistant", page_icon=":material/forum:")
 
 if login.enter():
     pages = [
-        st.Page(chat.page, title="Chat", icon=":material/forum:", url_path="chat", default=True)
+        st.Page(chat.page, title="Chat", icon=":material/forum:", url_path="chat", default=True),
+        st.Page(uploads.page, title="Your PDF", icon=":material/upload_file:", url_path="your-pdf"),
     ]
     if not login.is_guest():
         pages += [

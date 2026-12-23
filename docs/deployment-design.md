@@ -24,7 +24,7 @@ and Docker binds every other port to `127.0.0.1`. The second one matters because
 around Ubuntu's own firewall. Grafana, Jaeger and the admin API are reached through SSH.
 
 Caddy gets and renews the certificate by itself, where Nginx needs a second tool. It also
-hides Streamlit's metrics and refuses large uploads, which this UI doesn't use.
+hides Streamlit's metrics and refuses requests over 1 MB, or 6 MB where a PDF is uploaded.
 
 Caddy also serves the privacy page as plain HTML. A Streamlit page is empty until its JavaScript
 runs, so a crawler or a reviewer's tool might see nothing there.

@@ -44,6 +44,11 @@
   few questions a day without an account. There is a limit for each guest and one for all
   together. Guests' questions go only to AI providers that don't train on them.
 - A privacy page at `/privacy` on the public site.
+- People can upload their own PDF on the **Your PDF** page and ask about it. It is kept apart
+  from the shared documents, visible to its owner only, and deleted after 24 hours. There are
+  limits on its size, on files, and on uploads and questions a day.
+- The gateway aliases `private-smart` and `private-cheap`, which use only providers that don't
+  train on what they get.
 - "How this answer was made" under each answer: the passages found, the models asked, the time
   and the cost. `POST /ask` returns this as `details`, and streams from the gateway carry their
   cost in the usage chunk.

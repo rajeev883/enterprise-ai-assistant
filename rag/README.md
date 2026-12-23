@@ -52,6 +52,10 @@ docker compose exec rag python -m eval.search "How much can I spend on a hotel?"
 | `PUT /ratings/{answer id}`, `DELETE ...` | Rate an answer as helpful or not, or take that back |
 | `GET /ratings` | How many of each, and the latest unhelpful answers |
 | `GET /sources/{id}` | The full passage behind a citation |
+| `GET /uploads` | A person's own PDFs, and what they may still do today |
+| `POST /uploads` | Add an own PDF. The body is the file, and its name is in the `X-File-Name` header |
+| `DELETE /uploads/{id}` | Delete an own PDF at once |
+| `POST /uploads/{id}/ask/stream` | Ask about one own PDF, with the same reply as `/ask/stream` |
 | `GET /health` | Liveness, and how many passages are indexed |
 | `GET /metrics` | Prometheus metrics: the time each stage takes, and answers by confidence |
 
@@ -61,6 +65,23 @@ documents don't have the answer.
 
 `details` says how the answer was made: the passages found, and each model call with its
 provider, time and cost. Ratings are deleted after 90 days.
+
+The `/uploads` endpoints need a token from the UI that says who is asking, if `AUTH_SECRET` is
+set. Without it, everybody is the user `demo`.
+
+## Limits on own PDFs
+
+They are in `Limits` in `app/uploads.py`. Days start at midnight UTC.
+
+| | Signed in | Guest |
+|---|---|---|
+| Size | 5 MB, 50 pages | the same |
+| PDFs at the same time | 3 | 1 |
+| Uploads a day | 5, and 30 for everyone | 5, and 15 for all guests |
+| Questions a day | 10, and 40 for everyone | 10, and 20 for all guests |
+| Kept for | 24 hours | the same |
+
+In the UI, a guest's questions also count towards `GUEST_QUESTIONS`.
 
 ## Measure it
 
@@ -83,6 +104,9 @@ where it stopped. [Results and method](../docs/rag-eval.md).
 | `app/ingest.py` | Skips unchanged documents, embeds and indexes the rest |
 | `app/store.py` | The ChromaDB and BM25 indexes |
 | `app/retrieval.py` | Search, rank fusion and reranking |
+| `app/uploads.py` | People's own PDFs: storage, search and limits |
+| `app/read_pdf.py` | Reads an uploaded PDF in a separate process with little memory and time |
+| `app/auth.py` | Checks the UI's token for own PDFs |
 | `app/answer.py` | The prompt, and the check of every citation |
 | `app/details.py` | Records the search and the model calls behind one answer |
 | `app/ratings.py` | Thumbs up or down |

@@ -25,6 +25,7 @@ class Settings:
     reranker_model: str = "cross-encoder/ms-marco-MiniLM-L6-v2"
     chunks: ChunkSettings = ChunkSettings()
     passages: int = 8  # how many reranked passages the answer may use
+    auth_secret: str = ""  # shared with the UI, which signs who is asking
     log_level: str = "INFO"
 
     @classmethod
@@ -49,6 +50,7 @@ class Settings:
             embedding_model=text("EMBEDDING_MODEL", cls.embedding_model),
             reranker_model=text("RERANKER_MODEL", cls.reranker_model),
             chunks=ChunkSettings(strategy="fixed" if strategy == "fixed" else "structure"),
+            auth_secret=text("AUTH_SECRET", ""),
             log_level=text("LOG_LEVEL", cls.log_level).upper(),
         )
 
