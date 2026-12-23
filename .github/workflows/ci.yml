@@ -200,7 +200,7 @@ jobs:
           docker compose --profile agents exec -T agents-worker true
       - name: Check the setup for the public server
         run: |
-          shellcheck deploy/setup.sh
+          shellcheck deploy/*.sh
           # For the name "localhost", Caddy makes a certificate of its own.
           echo "SITE_ADDRESS=localhost" >> .env
           docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile agents up -d --wait
