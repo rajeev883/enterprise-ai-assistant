@@ -2,12 +2,12 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, Protocol
 
 from app import telemetry
 from app.documents import Chunk
-from app.models import Embedder, Reranker
-from app.store import KeywordIndex, VectorStore
+from app.models import Embedder, Reranker, Vector
+from app.store import KeywordIndex
 
 Mode = Literal["dense", "bm25", "hybrid", "hybrid_rerank"]
 
@@ -23,6 +23,13 @@ class Passage:
     score: float | None = None  # the reranker's score, if it ran
 
 
+class PassageStore(Protocol):
+    """The shared documents in ChromaDB, or one person's PDF in memory."""
+
+    def search(self, vector: Vector, limit: int) -> list[str]: ...
+    def get(self, ids: Sequence[str]) -> dict[str, Chunk]: ...
+
+
 def reciprocal_rank_fusion(rankings: Sequence[Sequence[str]]) -> list[str]:
     """Merge rankings by summing 1 / (k + rank). Uses positions, never raw scores."""
     scores: dict[str, float] = {}
@@ -35,7 +42,7 @@ def reciprocal_rank_fusion(rankings: Sequence[Sequence[str]]) -> list[str]:
 class Retriever:
     def __init__(
         self,
-        store: VectorStore,
+        store: PassageStore,
         keywords: KeywordIndex,
         embedder: Embedder,
         reranker: Reranker,
