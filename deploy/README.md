@@ -36,7 +36,10 @@ ip** to the server's address. DuckDNS fills in your own computer's address at fi
 Create the Google client as in [the UI's guide](../ui/README.md#turn-on-the-login), with the
 redirect address `https://your-name.duckdns.org/oauth2callback`. Under **Audience**, add
 everyone who may sign in, yourself included, as a **test user**. There can be 100. Google
-offers **Publish app** only once its **Branding** page is complete.
+offers **Publish app** only once its **Branding** page is complete. That page asks for a home page
+and a privacy policy: once the site runs, they are `https://your-name.duckdns.org` and
+`https://your-name.duckdns.org/privacy`. Guests don't need Google at all, see
+[the UI's guide](../ui/README.md#let-guests-try-it).
 
 ## 4. Install
 
@@ -89,6 +92,7 @@ ssh -i assistant-key.pem -L 3000:localhost:3000 -L 16686:localhost:16686 ubuntu@
 | `aws.sh` | Creates, stops and starts the server on AWS |
 | `setup.sh` | Installs and updates, on the server |
 | `Caddyfile` | HTTPS, and what the internet may reach |
+| `site/privacy.html` | The privacy page |
 | `../docker-compose.prod.yml` | What differs from your own computer |
 
 The reasoning is in [docs/deployment-design.md](../docs/deployment-design.md).

@@ -33,6 +33,7 @@ The `/v1` endpoints take a team's key as `Authorization: Bearer gw_...`. The
 `/admin` endpoints take `X-Admin-Key`.
 
 Callers ask for an alias (`smart`, `cheap` or `local`), never a provider's model.
+`private-smart` and `private-cheap` use only providers that don't train on API data.
 [`config/models.yaml`](config/models.yaml) maps each alias to an
 ordered list of provider and model pairs. The gateway tries them in order and
 leaves out providers that have no key.

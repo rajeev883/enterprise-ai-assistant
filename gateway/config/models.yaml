@@ -172,6 +172,38 @@ aliases:
   local:
     - provider: ollama
       model: llama3.2:1b
+  # For text that people didn't agree to share: their own PDFs, and what guests type.
+  # Only providers whose terms rule out training on API data. So no free Gemini, which
+  # also has people read some requests, and no OpenRouter, NVIDIA or Mistral.
+  # Checked on 2026-12-23. Check the terms before you add one.
+  private-smart:
+    - provider: openai
+      model: gpt-6.2-sol
+      supports_sampling: false
+      supports_tools: false
+    - provider: anthropic
+      model: claude-opus-5-6
+      extra_body: {output_config: {effort: medium}}
+    - provider: groq
+      model: openai/gpt-oss-120b
+    - provider: cloudflare
+      model: "@cf/openai/gpt-oss-120b"
+    - provider: ollama
+      model: llama3.2:1b
+  private-cheap:
+    - provider: openai
+      model: gpt-6-luna
+      extra_body: {reasoning_effort: none}
+    - provider: anthropic
+      model: claude-haiku-5-5
+      extra_body: {thinking: {type: disabled}}
+    - provider: groq
+      model: openai/gpt-oss-20b
+      extra_body: {reasoning_effort: low}
+    - provider: cloudflare
+      model: "@cf/openai/gpt-oss-20b"
+    - provider: ollama
+      model: llama3.2:1b
 
 # USD per million tokens, used for budgets. Every model above needs a price.
 # Checked against each provider's price list on 2026-12-22. These are the base

@@ -5,7 +5,7 @@ from typing import Any
 import streamlit as st
 from streamlit.delta_generator import DeltaGenerator
 
-from app import services
+from app import guests, login, services
 from app.run_view import show_run
 from app.services import Problem
 from app.text import formatted, plain, show_answer, show_problem
@@ -39,12 +39,7 @@ Message = dict[str, Any]
 def page() -> None:
     messages: list[Message] = st.session_state.setdefault("messages", [])
     with st.bottom:
-        mode = (
-            st.segmented_control(
-                "What to do", [ASK, DO], default=ASK, key="mode", label_visibility="collapsed"
-            )
-            or ASK
-        )
+        mode = _guest_mode() if login.is_guest() else _choose_mode()
         typed = st.chat_input(_PLACEHOLDER[mode], max_chars=2000)
 
     if messages:
@@ -70,6 +65,21 @@ def page() -> None:
         # Drawing the page again first removes the welcome text from above the answer.
         messages.append({"role": "user", "text": typed.strip(), "mode": mode})
         st.rerun()
+
+
+def _choose_mode() -> str:
+    chosen: str | None = st.segmented_control(
+        "What to do", [ASK, DO], default=ASK, key="mode", label_visibility="collapsed"
+    )
+    return chosen or ASK
+
+
+def _guest_mode() -> str:
+    """Guests can only ask. A task takes ten times as many AI requests."""
+    left = guests.left()
+    if left is not None:
+        st.caption(f"{left} guest question{'' if left == 1 else 's'} left today")
+    return ASK
 
 
 def _bubble(role: str) -> DeltaGenerator:
@@ -104,6 +114,8 @@ def _welcome(mode: str) -> str | None:
 
 def _waiting_elsewhere(messages: list[Message]) -> None:
     """After a reload the chat is empty, but a task may still need its decision."""
+    if login.is_guest():
+        return
     here = {message.get("run") for message in messages}
     try:
         count = sum(approval["run_id"] not in here for approval in services.approvals())
@@ -146,7 +158,8 @@ def _reply(question: Message) -> Message:
         try:
             if question["mode"] == DO:
                 return {"role": "assistant", "run": services.start_run(question["text"])}
-            return {"role": "assistant", "answer": _stream(question["text"])}
+            with guests.question():
+                return {"role": "assistant", "answer": _stream(question["text"])}
         except Problem as problem:
             return {"role": "assistant", "problem": problem}
 

@@ -8,6 +8,14 @@ def test_shipped_config_is_valid_and_has_the_spec_aliases():
     assert {"smart", "cheap"} <= load_config().aliases.keys()
 
 
+def test_private_text_only_goes_to_providers_that_do_not_train_on_it():
+    aliases = load_config().aliases
+    used = {
+        target.provider for name in ("private-smart", "private-cheap") for target in aliases[name]
+    }
+    assert used == {"openai", "anthropic", "groq", "cloudflare", "ollama"}
+
+
 @pytest.mark.parametrize(
     "aliases", [{"smart": []}, {"smart": [{"provider": "typo", "model": "m"}]}]
 )

@@ -65,7 +65,7 @@ def test_a_question_gets_a_checked_answer_with_its_sources(fake, open_page):
     assert "Breakfast is free." in text  # among what was left out
     assert "Draft." not in text
     assert not app.get("link_button")  # the address isn't a web page
-    assert fake.sent("POST /ask/stream") == [{"question": "Hotel limit?"}]
+    assert fake.sent("POST /ask/stream") == [{"question": "Hotel limit?", "private": False}]
 
 
 def test_a_limit_is_explained_and_the_question_can_be_asked_again(fake, open_page):

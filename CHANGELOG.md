@@ -40,6 +40,10 @@
 - A login with Google, for a public site. `ADMIN_EMAILS` and `ALLOWED_EMAILS` say who gets
   in, and only admins see the Admin page. Each person has their own tasks, approvals and
   memory. Without the login, the UI only opens on the computer it runs on.
+- A guest demo for the public site: with `GUEST_QUESTIONS` set, anyone can ask the documents a
+  few questions a day without an account. There is a limit for each guest and one for all
+  together. Guests' questions go only to AI providers that don't train on them.
+- A privacy page at `/privacy` on the public site.
 - Deployment to a public server: `deploy/setup.sh` installs and updates everything on one
   Ubuntu machine, with HTTPS through Caddy. The guide in `deploy/README.md` uses AWS,
   where `deploy/aws.sh` creates, stops and starts the server.
