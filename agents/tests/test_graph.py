@@ -79,7 +79,8 @@ async def test_research_draft_review_approve_send(search):
     assert [(c["number"], c["id"]) for c in output["citations"]] == [(1, "hotel")]
     assert output["actions"][0]["result"] == {"sent": "email-1"}
     assert session.preferences.values == {"demo": {"reply_length": "short"}}
-    assert "hotel limit" in session.notes.saved["demo"][0]
+    [note] = session.notes.saved["demo"].values()
+    assert "hotel limit" in note
     assert session.agents() == [
         *("supervisor", "researcher", "researcher", "supervisor", "writer", "reviewer"),
         *("supervisor", "actor", "supervisor", "memory"),

@@ -1,6 +1,7 @@
 """The RAG service's HTTP API: add documents, ask questions, open sources."""
 
 import asyncio
+import json
 import logging
 import os
 from collections.abc import AsyncIterator
@@ -14,7 +15,7 @@ import chromadb.errors
 import httpx
 from chromadb.api import ClientAPI
 from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field, StringConstraints
 
@@ -31,6 +32,17 @@ from app.store import VectorStore
 logger = logging.getLogger("rag")
 
 MAX_FILE_BYTES = 20 * 1024 * 1024
+
+# httpx errors here come from ChromaDB. The gateway client turns its own into
+# GatewayError.
+_STORE_ERRORS = (
+    asyncpg.PostgresError,
+    asyncpg.InterfaceError,
+    chromadb.errors.ChromaError,
+    httpx.HTTPError,
+    OSError,
+    TimeoutError,
+)
 
 
 @dataclass(frozen=True)
@@ -144,6 +156,7 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
             app.state.answerer = Answerer(
                 gateway.complete, config.answer_model, config.verify_model
             )
+            app.state.stream = gateway.stream
             app.state.ingestor = Ingestor(
                 pool,
                 store,
@@ -161,18 +174,10 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
     app.add_api_route("/metrics", metrics, methods=["GET"], include_in_schema=False)
     app.add_api_route("/ingest", ingest, methods=["POST"], response_model=list[IngestOut])
     app.add_api_route("/ask", ask, methods=["POST"], response_model=AnswerOut)
+    app.add_api_route("/ask/stream", ask_stream, methods=["POST"], response_model=None)
     app.add_api_route("/sources/{id}", source, methods=["GET"], response_model=SourceOut)
     app.add_exception_handler(GatewayError, _on_gateway_error)
-    # httpx errors here come from ChromaDB. The gateway client turns its own into
-    # GatewayError.
-    for error in (
-        asyncpg.PostgresError,
-        asyncpg.InterfaceError,
-        chromadb.errors.ChromaError,
-        httpx.HTTPError,
-        OSError,
-        TimeoutError,
-    ):
+    for error in _STORE_ERRORS:
         app.add_exception_handler(error, _on_store_down)
     return app
 
@@ -219,6 +224,43 @@ async def ask(body: Question, request: Request) -> AnswerOut:
     state = request.app.state
     passages = await asyncio.to_thread(state.retriever.retrieve, body.question, state.passages)
     return AnswerOut.of(await state.answerer.answer(body.question, passages))
+
+
+async def ask_stream(body: Question, request: Request) -> StreamingResponse:
+    """The same answer as it is being made, one JSON object per line:
+
+    `{"draft": "..."}` is a piece of text that nobody has checked yet. The last line is
+    `{"answer": {...}}`, as `/ask` returns it, or `{"error": {...}}`.
+    """
+    return StreamingResponse(
+        _answer_lines(request.app.state, body.question),
+        media_type="application/x-ndjson",
+        headers={"cache-control": "no-cache", "x-accel-buffering": "no"},
+    )
+
+
+async def _answer_lines(state: Any, question: str) -> AsyncIterator[str]:
+    try:
+        passages = await asyncio.to_thread(state.retriever.retrieve, question, state.passages)
+        async for part in state.answerer.answer_live(question, passages, state.stream):
+            if isinstance(part, Answer):
+                yield _line({"answer": AnswerOut.of(part).model_dump()})
+            else:
+                yield _line({"draft": part})
+    except GatewayError as exc:
+        # The 200 was sent with the first line, so the status goes in the line.
+        yield _error_line(exc.status, str(exc), exc.retry_after)
+    except _STORE_ERRORS as exc:
+        logger.error("storage error: %s: %s", type(exc).__name__, exc)
+        yield _error_line(503, "A database is unavailable")
+
+
+def _line(value: dict[str, Any]) -> str:
+    return json.dumps(value) + "\n"
+
+
+def _error_line(status: int, detail: str, retry_after: str | None = None) -> str:
+    return _line({"error": {"status": status, "detail": detail, "retry_after": retry_after}})
 
 
 async def source(id: str, request: Request) -> SourceOut:

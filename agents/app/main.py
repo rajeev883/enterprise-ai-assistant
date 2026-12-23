@@ -12,13 +12,13 @@ from uuid import UUID
 
 import psycopg
 import psycopg_pool
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StringConstraints
 
 from app import approvals
 from app.config import Settings
-from app.memory import Notes
+from app.memory import Note, Notes
 from app.services import actions, open_notes, open_store
 from app.store import Row
 from app.tools.base import ToolError
@@ -69,6 +69,13 @@ class RunOut(BaseModel):
     steps: list[StepOut]
 
 
+class RunSummary(BaseModel):
+    id: UUID
+    status: str
+    input: str
+    created_at: datetime
+
+
 class DecisionIn(BaseModel):
     decision: approvals.Decision
     args: dict[str, Any] | None = None  # for "edit": the fields to change
@@ -77,7 +84,7 @@ class DecisionIn(BaseModel):
 
 class MemoryOut(BaseModel):
     preferences: dict[str, str]
-    notes: list[str]
+    notes: list[Note]
 
 
 async def current_user(x_user_id: Annotated[str, Header(max_length=100)] = "demo") -> str:
@@ -114,10 +121,15 @@ def create_app(
     app = FastAPI(title="Agent service", lifespan=lifespan)
     app.add_api_route("/health", health, methods=["GET"])
     app.add_api_route("/runs", start_run, methods=["POST"], status_code=202)
+    app.add_api_route("/runs", recent_runs, methods=["GET"])
     app.add_api_route("/runs/{run_id}", get_run, methods=["GET"])
     app.add_api_route("/approvals", pending_approvals, methods=["GET"])
     app.add_api_route("/approvals/{approval_id}", decide, methods=["POST"])
     app.add_api_route("/memory", get_memory, methods=["GET"])
+    app.add_api_route(
+        "/memory/preferences/{key}", forget_preference, methods=["DELETE"], status_code=204
+    )
+    app.add_api_route("/memory/notes/{note_id}", forget_note, methods=["DELETE"], status_code=204)
     for error in (psycopg.OperationalError, psycopg_pool.PoolTimeout):
         app.add_exception_handler(error, _on_database_down)
     return app
@@ -132,6 +144,14 @@ async def start_run(body: NewRun, request: Request, user: User) -> RunStarted:
     run_id = await state.store.create_run(user, body.message)
     await _queue(request, run_id)
     return RunStarted(id=run_id, status="queued")
+
+
+async def recent_runs(
+    request: Request, user: User, limit: Annotated[int, Query(ge=1, le=100)] = 20
+) -> list[RunSummary]:
+    """The user's latest runs, newest first."""
+    rows = await request.app.state.store.recent_runs(user, limit)
+    return [RunSummary(**row) for row in rows]
 
 
 async def get_run(run_id: UUID, request: Request, user: User) -> RunOut:
@@ -174,6 +194,17 @@ async def get_memory(request: Request, user: User) -> MemoryOut:
     state = request.app.state
     notes = await asyncio.to_thread(state.open_notes)
     return MemoryOut(preferences=await state.store.preferences(user), notes=await notes.all(user))
+
+
+async def forget_preference(key: str, request: Request, user: User) -> None:
+    if not await request.app.state.store.delete_preference(user, key):
+        raise HTTPException(404, "No such preference")
+
+
+async def forget_note(note_id: str, request: Request, user: User) -> None:
+    notes = await asyncio.to_thread(request.app.state.open_notes)
+    if not await notes.delete(user, note_id):
+        raise HTTPException(404, "No such note")
 
 
 async def _queue(request: Request, run_id: UUID) -> None:

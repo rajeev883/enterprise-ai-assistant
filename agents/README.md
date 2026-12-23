@@ -59,10 +59,12 @@ a run may pause until it may go on.
 | Endpoint | Purpose |
 |---|---|
 | `POST /runs` | Start a run. Returns its id at once |
+| `GET /runs` | Your latest runs |
 | `GET /runs/{id}` | Status, every step so far, result and cost |
 | `GET /approvals` | What is waiting for you |
 | `POST /approvals/{id}` | Approve, edit or reject |
 | `GET /memory` | What the assistant remembers about you |
+| `DELETE /memory/preferences/{key}`, `DELETE /memory/notes/{id}` | Make it forget one thing |
 | `GET /health` | Liveness |
 
 An `X-User-Id` header says who is asking, and is `demo` if left out. It is taken on

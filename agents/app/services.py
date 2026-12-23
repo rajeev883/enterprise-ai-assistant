@@ -17,7 +17,7 @@ from langgraph.types import Command
 from app.config import Settings
 from app.gateway import Gateway, GatewayError, Model
 from app.graph import Context, Team, build_graph
-from app.memory import ChromaNotes, Notes, Preferences
+from app.memory import ChromaNotes, Note, Notes, Preferences
 from app.office import Office
 from app.run import LimitReached, Run
 from app.store import Pool, Store, StoreRecorder, migrate, open_pool
@@ -199,5 +199,8 @@ class NoNotes:
     async def add(self, user_id: str, run_id: str, text: str) -> None:
         return None
 
-    async def all(self, user_id: str) -> list[str]:
+    async def all(self, user_id: str) -> list[Note]:
         return []
+
+    async def delete(self, user_id: str, note_id: str) -> bool:
+        return False

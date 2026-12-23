@@ -14,6 +14,7 @@ import pytest
 from app.audit import MemoryRecorder
 from app.config import Limits
 from app.gateway import Reply, parse_reply
+from app.memory import Note
 from app.run import Run
 
 
@@ -108,16 +109,19 @@ def make_run(model: ScriptedModel, request: str = "Hi", **limits: int) -> Run:
 
 class FakeNotes:
     def __init__(self) -> None:
-        self.saved: dict[str, list[str]] = {}
+        self.saved: dict[str, dict[str, str]] = {}
 
     async def recall(self, user_id: str, text: str) -> list[str]:
-        return self.saved.get(user_id, [])
+        return list(self.saved.get(user_id, {}).values())
 
     async def add(self, user_id: str, run_id: str, text: str) -> None:
-        self.saved.setdefault(user_id, []).append(text)
+        self.saved.setdefault(user_id, {})[run_id] = text
 
-    async def all(self, user_id: str) -> list[str]:
-        return self.saved.get(user_id, [])
+    async def all(self, user_id: str) -> list[Note]:
+        return [Note(id=id_, text=text) for id_, text in self.saved.get(user_id, {}).items()]
+
+    async def delete(self, user_id: str, note_id: str) -> bool:
+        return self.saved.get(user_id, {}).pop(note_id, None) is not None
 
 
 @pytest.fixture

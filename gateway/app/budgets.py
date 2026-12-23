@@ -19,7 +19,7 @@ logger = logging.getLogger("gateway")
 Status = Literal["ok", "error", "interrupted", "cancelled"]
 
 # Months follow UTC, whatever time zone the database server uses.
-_MONTH_START = "date_trunc('month', now(), 'UTC')"
+MONTH_START = "date_trunc('month', now(), 'UTC')"
 
 
 class BudgetExceeded(Exception):
@@ -34,7 +34,7 @@ async def check_budget(pool: Pool, caller: Caller) -> None:
     """Requests already running aren't counted yet, so spend can end slightly over."""
     spent: Decimal = await pool.fetchval(
         f"SELECT coalesce(sum(cost_usd), 0) FROM usage_logs "
-        f"WHERE team_id = $1 AND ts >= {_MONTH_START}",
+        f"WHERE team_id = $1 AND ts >= {MONTH_START}",
         caller.team_id,
     )
     if spent >= caller.monthly_budget_usd:
@@ -146,7 +146,7 @@ async def usage_this_month(pool: Pool) -> list[TeamUsage]:
                coalesce(sum(u.input_tokens), 0) AS input_tokens,
                coalesce(sum(u.output_tokens), 0) AS output_tokens
         FROM teams t
-        LEFT JOIN usage_logs u ON u.team_id = t.id AND u.ts >= {_MONTH_START}
+        LEFT JOIN usage_logs u ON u.team_id = t.id AND u.ts >= {MONTH_START}
         GROUP BY t.id ORDER BY t.id
         """
     )

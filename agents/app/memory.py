@@ -4,13 +4,19 @@ import asyncio
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import Any, Protocol, TypedDict
 
 from chromadb.api import ClientAPI
 from pydantic import Field
 
 from app.run import Run
 from app.tools.base import Arguments, Tool
+
+
+class Note(TypedDict):
+    id: str
+    text: str
+
 
 Embed = Callable[[Sequence[str]], list[list[float]]]
 
@@ -27,7 +33,8 @@ class Preferences(Protocol):
 class Notes(Protocol):
     async def recall(self, user_id: str, text: str) -> list[str]: ...
     async def add(self, user_id: str, run_id: str, text: str) -> None: ...
-    async def all(self, user_id: str) -> list[str]: ...
+    async def all(self, user_id: str) -> list[Note]: ...
+    async def delete(self, user_id: str, note_id: str) -> bool: ...
 
 
 @dataclass
@@ -76,11 +83,25 @@ class ChromaNotes:
 
         await asyncio.to_thread(upsert)
 
-    async def all(self, user_id: str) -> list[str]:
-        def get() -> list[str]:
-            return self._collection().get(where={"user_id": user_id})["documents"] or []
+    async def all(self, user_id: str) -> list[Note]:
+        def get() -> list[Note]:
+            found = self._collection().get(where={"user_id": user_id})
+            pairs = zip(found["ids"], found["documents"] or [], strict=True)
+            return [Note(id=id_, text=text) for id_, text in pairs]
 
         return await asyncio.to_thread(get)
+
+    async def delete(self, user_id: str, note_id: str) -> bool:
+        """False if this user has no such note."""
+
+        def remove() -> bool:
+            collection = self._collection()
+            found = collection.get(ids=[note_id], where={"user_id": user_id})["ids"]
+            if found:
+                collection.delete(ids=found)
+            return bool(found)
+
+        return await asyncio.to_thread(remove)
 
     def _collection(self) -> Any:
         return self._client.get_or_create_collection(

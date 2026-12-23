@@ -26,12 +26,22 @@
   wait for a person, and runs resume from their last checkpoint. It has memory, a
   Celery worker, an audit trail that can be replayed, and an eval against a single
   agent on 12 tasks, with results in `docs/agents-eval.md`.
+- The UI, in Streamlit: a chat that shows answers as they are written and the sources
+  behind them, the agents' steps, approval cards, a memory page, and an admin page for
+  teams, keys and budgets. It starts with every Compose profile, on port 8501.
+- For the UI: `POST /ask/stream` in the RAG service, `GET /runs` and `DELETE /memory/...`
+  in the agent service, and `GET /admin/teams` in the gateway.
+- An end-to-end test in CI that goes through the UI from a question to a sent email.
 - CI that runs ruff, mypy and the tests.
 - RAG service (spec Section 5): `POST /ingest`, `POST /ask` and `GET /sources/{id}`.
   It reads Markdown, HTML and PDF, searches with ChromaDB and BM25, reranks, and
   removes answer sentences that their cited passage doesn't support.
 - RAG eval: 50 questions on 189 public GitLab handbook documents, with results in
   `docs/rag-eval.md`. The answer eval can stop at a rate limit and carry on later.
+
+### Changed
+
+- `GET /memory` returns each note with its id, so that it can be deleted.
 
 ### Fixed
 

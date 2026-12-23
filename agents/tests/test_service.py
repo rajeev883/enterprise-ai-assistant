@@ -96,6 +96,22 @@ async def test_a_run_from_question_to_sent_email(service):
     assert len(memory["notes"]) == 1
 
 
+async def test_a_user_sees_and_deletes_only_their_own(service):
+    run_id, approval = await _until_approval(service)
+    await service.api.post(f"/approvals/{approval['id']}", json={"decision": "approve"})
+    await service.work(*AFTER_APPROVAL)
+    [note] = (await service.get("/memory"))["notes"]
+    assert [run["id"] for run in await service.get("/runs")] == [run_id]
+
+    stranger = {"X-User-Id": "someone"}
+    assert await service.get("/runs", headers=stranger) == []
+    paths = ["/memory/preferences/reply_length", f"/memory/notes/{note['id']}"]
+    for headers, status in ((stranger, 404), ({}, 204), ({}, 404)):
+        for path in paths:
+            assert (await service.api.delete(path, headers=headers)).status_code == status
+    assert await service.get("/memory") == {"preferences": {}, "notes": []}
+
+
 async def test_a_rejection_stops_the_action_and_is_recorded(service):
     run_id, approval = await _until_approval(service)
     body = {"decision": "reject", "note": "Not now"}

@@ -85,6 +85,14 @@ class Store:
     async def run(self, run_id: UUID) -> Row | None:
         return await self._one("SELECT * FROM runs WHERE id = %s", run_id)
 
+    async def recent_runs(self, user_id: str, limit: int) -> list[Row]:
+        return await self._all(
+            "SELECT id, status, input, created_at FROM runs WHERE user_id = %s "
+            "ORDER BY created_at DESC LIMIT %s",
+            user_id,
+            limit,
+        )
+
     async def set_status(
         self, run_id: UUID, status: str, output: Row | None = None, error: str | None = None
     ) -> None:
@@ -207,6 +215,12 @@ class Store:
             key,
             value,
         )
+
+    async def delete_preference(self, user_id: str, key: str) -> bool:
+        row = await self._one(
+            "DELETE FROM user_memory WHERE user_id = %s AND key = %s RETURNING key", user_id, key
+        )
+        return row is not None
 
     # --- mock email and help desk ---
 

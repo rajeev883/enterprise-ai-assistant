@@ -1,9 +1,12 @@
 """End to end over HTTP, with a real Postgres and ChromaDB and fake models."""
 
+import json
+
 import httpx
+import pytest
 
 from app.answer import NOT_FOUND
-from tests.conftest import FakeGateway
+from tests.conftest import FakeGateway, sse
 from tests.pdf import make_pdf
 
 EXPENSES = b"# Expenses\n\n## Hotels\n\nHotels cost at most 200 dollars a night.\n"
@@ -80,6 +83,58 @@ async def test_gateway_limits_are_passed_on(
     response = await client.post("/ask", json={"question": "What do hotels cost?"})
     assert response.status_code == 503
     assert "GATEWAY_API_KEY" in response.json()["detail"]
+
+
+async def ask_live(client: httpx.AsyncClient) -> list[dict]:
+    response = await client.post("/ask/stream", json={"question": "What do hotels cost?"})
+    assert response.status_code == 200
+    return [json.loads(line) for line in response.text.splitlines()]
+
+
+async def test_a_live_answer_ends_with_the_checked_one(
+    client: httpx.AsyncClient, gateway: FakeGateway
+) -> None:
+    await add(client, ("a.md", EXPENSES))
+
+    def reply(body: dict) -> str:
+        if "Claims:" in body["messages"][1]["content"]:
+            return "1: SUPPORTED\n2: UNSUPPORTED"
+        return "Hotels cost 200 dollars [1]. Flights are free [1]."
+
+    gateway.reply = reply
+    *draft, last = await ask_live(client)
+    assert "".join(part["draft"] for part in draft) == reply({"messages": [{}, {"content": ""}]})
+    assert last["answer"]["answer"] == "Hotels cost 200 dollars [1]."
+    assert last["answer"]["removed"] == ["Flights are free [1]."]
+    body = {"question": "What do hotels cost?"}
+    assert (await client.post("/ask", json=body)).json() == last["answer"]
+
+
+@pytest.mark.parametrize(
+    ("reply", "status", "detail"),
+    [
+        (httpx.Response(429, json={"error": {"message": "Slow down"}}), 429, "Slow down"),
+        (httpx.Response(200, text=sse("Hotels cost", None)), 502, "cut off"),
+        (httpx.Response(200, text=sse("Hotels cost", "length")), 502, "passed its limit"),
+        (
+            httpx.Response(200, text='data: {"error": {"message": "Provider died"}}\n\n'),
+            502,
+            "Provider died",
+        ),
+    ],
+)
+async def test_a_live_answer_reports_failures_in_its_last_line(
+    client: httpx.AsyncClient,
+    gateway: FakeGateway,
+    reply: httpx.Response,
+    status: int,
+    detail: str,
+) -> None:
+    await add(client, ("a.md", EXPENSES))
+    gateway.reply = lambda body: reply
+    last = (await ask_live(client))[-1]
+    assert last["error"]["status"] == status
+    assert detail in last["error"]["detail"]
 
 
 async def test_unknown_source_is_404(client: httpx.AsyncClient) -> None:

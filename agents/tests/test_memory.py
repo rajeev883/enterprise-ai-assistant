@@ -28,6 +28,10 @@ async def test_notes_are_found_by_meaning_and_kept_apart_by_user(monkeypatch):
     await notes.add("ben", "3", "asked about the hotel limit")
     assert await notes.recall("ana", "the hotel limit") == ["asked about the hotel limit"]
     assert len(await notes.all("ana")) == 2
+    # Only the owner can delete a note.
+    assert not await notes.delete("ben", "2")
+    assert await notes.delete("ana", "2")
+    assert await notes.all("ana") == [{"id": "1", "text": "asked about the hotel limit"}]
 
 
 async def test_a_preference_needs_a_plain_key():

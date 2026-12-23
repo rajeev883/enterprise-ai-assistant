@@ -9,7 +9,11 @@ an agent system that asks a human before doing anything risky.
 | [LLM gateway](gateway/) | Working: OpenAI-compatible endpoint, three provider adapters, streaming, model aliases, failover, circuit breaker, team keys, budgets, rate limits, usage logs and a dashboard |
 | [RAG service](rag/) | Working: Markdown, HTML and PDF ingestion, hybrid search with reranking, answers with checked citations, and an eval |
 | [Agent service](agents/) | Working: a supervisor with research, writing, review and action agents, approval before anything risky, memory, background runs and an audit trail that can be replayed |
-| [UI](ui/) | Not started |
+| [UI](ui/) | Working: chat with live answers and sources, the agents' steps, approvals, memory and administration |
+
+![The agents have written an email and wait for approval](docs/images/ui-approval.png)
+
+*The approval card, with a stand-in for the model.*
 
 ## Agent results
 
@@ -77,15 +81,15 @@ the provider whose key you set.
 
 ### Create a team and its key
 
-Every request needs a team's API key. In the browser, open
-<http://localhost:8000/docs>:
+Every request needs a team's API key. Open the UI at <http://localhost:8501> and go
+to **Admin**:
 
-1. Click **Authorize**, put your `ADMIN_API_KEY` in the `X-Admin-Key` box, and
-   click its **Authorize** button.
-2. Open `POST /admin/teams`, click **Try it out**, and send
-   `{"name": "demo", "monthly_budget_usd": 5}`. Note the `id` in the reply.
-3. Open `POST /admin/teams/{team_id}/keys` and send that id. Copy the `key` from
-   the reply, because it is shown only once.
+1. Enter your `ADMIN_API_KEY`.
+2. Give your team a name and a monthly budget, then click **Create the team and a key**.
+3. Copy the `GATEWAY_API_KEY=...` line it shows into `.env`. The key is shown only once.
+
+The same is possible without the UI, through the `/admin` endpoints at
+<http://localhost:8000/docs>.
 
 ### Send a request
 
@@ -99,15 +103,14 @@ python gateway/examples/chat.py "Explain what an LLM gateway does" cheap
 
 ### Ask your documents
 
-Put the same key in `.env` as `GATEWAY_API_KEY`, then start the RAG service and
-index the example documents:
+With the key in `.env`, start the RAG service and index the example documents:
 
 ```
 docker compose --profile rag up -d --build --wait
 docker compose exec rag python -m eval.fetch_corpus
 ```
 
-Ask questions at <http://localhost:8001/docs> with `POST /ask`.
+Ask questions on the UI's **Chat** page, <http://localhost:8501>.
 [More about the RAG service](rag/README.md).
 
 ### Give the agents a task
@@ -116,9 +119,9 @@ Ask questions at <http://localhost:8001/docs> with `POST /ask`.
 docker compose --profile agents up -d --build --wait
 ```
 
-At <http://localhost:8002/docs>, `POST /runs` takes a request such as "Read ticket
-1001 and send Dana a reply with the hotel price limit". The agents look it up, write
-the email and wait for your approval. [Step by step](agents/README.md#run-it).
+On the **Chat** page, choose **Give the agents a task** and send "Read ticket 1001 and
+send Dana a reply with the hotel price limit". The agents look it up, write the email
+and wait for your approval. [The same through the API](agents/README.md#run-it).
 
 ### After a change
 
@@ -162,6 +165,7 @@ Your data stays in Docker volumes. Adding `-v` deletes it.
 | `GET /v1/models` | The aliases you can ask for |
 | `GET /health` | Liveness, and which providers have credentials. Needs no key |
 | `GET /metrics` | Prometheus metrics. Needs no key, so don't expose it publicly |
+| `GET /admin/teams` | Every team with its budget, limits and working keys |
 | `POST /admin/teams` | Create a team with a budget and rate limits |
 | `PATCH /admin/teams/{id}` | Change a team's budget or limits |
 | `POST /admin/teams/{id}/keys` | Create an API key for a team |

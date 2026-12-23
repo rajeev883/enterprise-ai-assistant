@@ -1,0 +1,166 @@
+"""The chat page: questions to the documents, and tasks for the agents."""
+
+from typing import Any
+
+import streamlit as st
+from streamlit.delta_generator import DeltaGenerator
+
+from app import services
+from app.run_view import show_run
+from app.services import Problem
+from app.text import formatted, plain, show_answer, show_problem
+
+ASK = "Ask the documents"
+DO = "Give the agents a task"
+_PLACEHOLDER = {ASK: "Ask a question", DO: "Describe the task"}
+_EXAMPLES = {
+    ASK: [
+        "How much can I spend per night on a hotel?",
+        "What should I do if I lose my laptop?",
+        "How do I ask for time off?",
+    ],
+    DO: [
+        "Read ticket 1001 and send Dana a short reply that explains the hotel price limit",
+        "What is ticket 1003 about, and what do our rules say?",
+    ],
+}
+_ABOUT = {
+    ASK: "One quick answer with its sources. Each question stands on its own.",
+    DO: "The agents research, write and check. They ask you before they send or change anything. "
+    "This takes about ten times as many AI requests as a question.",
+}
+
+# A message is one of
+#   {"role": "user", "text": ..., "mode": ASK or DO}
+#   {"role": "assistant", "answer": ...}, {..., "run": id} or {..., "problem": Problem}
+Message = dict[str, Any]
+
+
+def page() -> None:
+    messages: list[Message] = st.session_state.setdefault("messages", [])
+    with st.bottom:
+        mode = (
+            st.segmented_control(
+                "What to do", [ASK, DO], default=ASK, key="mode", label_visibility="collapsed"
+            )
+            or ASK
+        )
+        typed = st.chat_input(_PLACEHOLDER[mode], max_chars=2000)
+
+    if messages:
+        if st.button("New chat", icon=":material/add_comment:"):
+            messages.clear()
+            st.rerun()
+    else:
+        typed = _welcome(mode) or typed
+    _waiting_elsewhere(messages)
+
+    for position, message in enumerate(messages):
+        with _bubble(message["role"]):
+            again = _show(message)
+        if again and position == len(messages) - 1:
+            if st.button("Try again", icon=":material/refresh:"):
+                messages.pop()  # the question is then unanswered again
+                st.rerun()
+
+    if messages and messages[-1]["role"] == "user":
+        messages.append(_reply(messages[-1]))
+        st.rerun()
+    if typed and typed.strip():
+        # Drawing the page again first removes the welcome text from above the answer.
+        messages.append({"role": "user", "text": typed.strip(), "mode": mode})
+        st.rerun()
+
+
+def _bubble(role: str) -> DeltaGenerator:
+    icon = ":material/person:" if role == "user" else ":material/smart_toy:"
+    return st.chat_message(role, avatar=icon)
+
+
+def _welcome(mode: str) -> str | None:
+    st.title("Company assistant")
+    st.markdown(_ABOUT[mode])
+    if mode == ASK:
+        try:
+            if services.passage_count() == 0:
+                show_problem(
+                    Problem(
+                        "There are no documents to search yet",
+                        "Run this in PowerShell in the project folder to load the example "
+                        "documents. It takes a few minutes.",
+                        "docker compose exec rag python -m eval.fetch_corpus",
+                    )
+                )
+                return None
+        except Problem as problem:
+            show_problem(problem)
+            return None
+    st.caption("For example:")
+    for example in _EXAMPLES[mode]:
+        if st.button(example, key=example):
+            return example
+    return None
+
+
+def _waiting_elsewhere(messages: list[Message]) -> None:
+    """After a reload the chat is empty, but a task may still need its decision."""
+    here = {message.get("run") for message in messages}
+    try:
+        count = sum(approval["run_id"] not in here for approval in services.approvals())
+    except Problem:
+        return  # without the agents, questions still work
+    if count:
+        text = "1 task needs" if count == 1 else f"{count} tasks need"
+        st.info(f"{text} your decision. Open the Tasks page.", icon=":material/approval:")
+
+
+def _show(message: Message) -> bool:
+    """Returns whether it makes sense to try again."""
+    if "problem" in message:
+        show_problem(message["problem"])
+        return True
+    if "run" in message:
+        show_run(message["run"])
+    elif "answer" in message:
+        _show_checked(message["answer"])
+    else:
+        st.markdown(plain(message["text"]))
+    return False
+
+
+def _show_checked(answer: dict[str, Any]) -> None:
+    show_answer(answer["answer"], answer["citations"])
+    if answer["confidence"] == "low":
+        st.caption(
+            ":material/info: This may not cover your whole question. The documents didn't "
+            "support every part of the first draft."
+        )
+    if answer["removed"]:
+        with st.expander("Left out, because no source supports it", icon=":material/block:"):
+            for sentence in answer["removed"]:
+                st.markdown(formatted(sentence))
+
+
+def _reply(question: Message) -> Message:
+    with _bubble("assistant"):
+        try:
+            if question["mode"] == DO:
+                return {"role": "assistant", "run": services.start_run(question["text"])}
+            return {"role": "assistant", "answer": _stream(question["text"])}
+        except Problem as problem:
+            return {"role": "assistant", "problem": problem}
+
+
+def _stream(question: str) -> dict[str, Any]:
+    """Show the draft as it is written. The checked answer then takes its place."""
+    place = st.empty()
+    place.markdown(":material/search: Searching the documents")
+    draft = ""
+    for part in services.ask(question):
+        if isinstance(part, dict):
+            return part
+        draft += part
+        with place.container():
+            st.caption(":material/pending: Draft. Each sentence is still checked with its source.")
+            st.markdown(formatted(draft))
+    raise Problem("The answer was cut off", "Please ask again.")
