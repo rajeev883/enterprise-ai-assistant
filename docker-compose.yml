@@ -117,11 +117,11 @@ services:
       rag: {condition: service_healthy}
     ports: ["127.0.0.1:8002:8002"]
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health', timeout=2)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health', timeout=10)"]
       interval: 10s
-      timeout: 5s
+      timeout: 15s
       retries: 6
-      start_period: 20s
+      start_period: 60s
     mem_limit: 384m
 
   # Works on the runs in the background. Same image as the API.

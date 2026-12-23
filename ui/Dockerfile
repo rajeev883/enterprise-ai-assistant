@@ -9,6 +9,6 @@ COPY main.py .
 RUN useradd --system ui
 USER ui
 EXPOSE 8501
-HEALTHCHECK --interval=10s --timeout=3s --start-period=10s \
-  CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=2)"]
+HEALTHCHECK --interval=10s --timeout=15s --retries=5 --start-period=60s \
+  CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=10)"]
 CMD ["python", "-m", "app.start", "--server.address", "0.0.0.0", "--server.port", "8501"]
