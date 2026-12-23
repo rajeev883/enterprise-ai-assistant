@@ -49,6 +49,8 @@ docker compose exec rag python -m eval.search "How much can I spend on a hotel?"
 | `POST /ingest` | Add or update Markdown, HTML and PDF files. The file name identifies the document |
 | `POST /ask` | Question in, checked answer with citations out |
 | `POST /ask/stream` | The same, as it is written: one JSON object per line, first the unchecked draft in pieces, then the checked answer or an error |
+| `PUT /ratings/{answer id}`, `DELETE ...` | Rate an answer as helpful or not, or take that back |
+| `GET /ratings` | How many of each, and the latest unhelpful answers |
 | `GET /sources/{id}` | The full passage behind a citation |
 | `GET /health` | Liveness, and how many passages are indexed |
 | `GET /metrics` | Prometheus metrics: the time each stage takes, and answers by confidence |
@@ -56,6 +58,9 @@ docker compose exec rag python -m eval.search "How much can I spend on a hotel?"
 `confidence` in an answer is `high` if every sentence passed the check, `low` if
 some were removed or part of the question isn't covered, and `none` if the
 documents don't have the answer.
+
+`details` says how the answer was made: the passages found, and each model call with its
+provider, time and cost. Ratings are deleted after 90 days.
 
 ## Measure it
 
@@ -79,6 +84,8 @@ where it stopped. [Results and method](../docs/rag-eval.md).
 | `app/store.py` | The ChromaDB and BM25 indexes |
 | `app/retrieval.py` | Search, rank fusion and reranking |
 | `app/answer.py` | The prompt, and the check of every citation |
+| `app/details.py` | Records the search and the model calls behind one answer |
+| `app/ratings.py` | Thumbs up or down |
 | `eval/` | Document list, questions and the eval |
 
 The reasoning is in [docs/rag-design.md](../docs/rag-design.md).

@@ -8,6 +8,7 @@ its own: it only calls the other services.
 | Chat | Answers questions from the documents, with their sources, or gives the agents a task and shows their steps and approvals |
 | Tasks | Every earlier task, its result, and all that was recorded about it |
 | Memory | What the assistant remembers about you, with a delete button for each item |
+| Status | Which services run, requests to the AI models, success rate, speed, cost, who answered, and ratings. For admins only |
 | Admin | Teams, keys, budgets, usage, and a link to Grafana |
 
 ![Approval card](../docs/images/ui-approval.png)
@@ -83,7 +84,7 @@ What was done as `demo` stays with `demo`. Each person starts with no tasks and 
 |---|---|---|
 | `RAG_URL` | `http://localhost:8001` | Document search |
 | `AGENTS_URL` | `http://localhost:8002` | Agent service |
-| `GATEWAY_ADMIN_URL` | `http://localhost:8000` | Gateway, for the Admin page only |
+| `GATEWAY_ADMIN_URL` | `http://localhost:8000` | Gateway, for the Admin and Status pages |
 | `GRAFANA_URL` | `http://localhost:3000` | Where the browser finds Grafana |
 | `GRAFANA_INTERNAL_URL` | the same | Where the UI checks if Grafana runs |
 | `JAEGER_URL`, `JAEGER_INTERNAL_URL` | `http://localhost:16686` | The same for Jaeger |
@@ -109,6 +110,8 @@ What was done as `demo` stays with `demo`. Each person starts with no tasks and 
 | `app/tracing.py` | Starts a trace for each question, task and decision |
 | `app/text.py` | Makes text from models and documents safe to show |
 | `app/chat.py`, `tasks.py`, `memory.py`, `admin.py` | The pages |
+| `app/status.py` | The Status page |
+| `app/details.py` | Under an answer: how it was made, and the thumbs |
 | `app/run_view.py`, `steps.py`, `approval_card.py` | One task: progress, steps, approval |
 
 The reasoning is in [docs/ui-design.md](../docs/ui-design.md).

@@ -20,7 +20,7 @@ from redis.asyncio import BlockingConnectionPool, Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 
-from app import admin, telemetry, tracing
+from app import admin, status, telemetry, tracing
 from app.auth import AdminDisabled, InvalidAdminKey, InvalidApiKey, Team, require_team
 from app.breaker import CircuitBreaker
 from app.budgets import (
@@ -99,6 +99,7 @@ def create_app(
     app = FastAPI(title="LLM gateway", lifespan=lifespan)
     app.add_api_route("/health", health, methods=["GET"])
     app.add_api_route("/metrics", metrics, methods=["GET"], include_in_schema=False)
+    app.add_api_route("/status", status.show, methods=["GET"])
     app.add_api_route(
         "/v1/models", list_models, methods=["GET"], dependencies=[Depends(require_team)]
     )
@@ -234,7 +235,12 @@ async def chat_completions(body: ChatCompletionRequest, request: Request, caller
     }
     include_usage = body.stream_options is not None and body.stream_options.include_usage
     return StreamingResponse(
-        _sse(_recorded(events, record, state.pool, state.limiter), chunk_base, include_usage),
+        _sse(
+            _recorded(events, record, state.pool, state.limiter),
+            record,
+            chunk_base,
+            include_usage,
+        ),
         media_type="text/event-stream",
         # Stops nginx-style proxies from holding tokens back.
         headers=_route_headers(route) | {"cache-control": "no-cache", "x-accel-buffering": "no"},
@@ -295,6 +301,7 @@ def _route_headers(route: Route) -> dict[str, str]:
 
 async def _sse(
     events: AsyncGenerator[StreamEvent, None],
+    record: UsageRecord,
     chunk_base: dict[str, Any],
     include_usage: bool,
 ) -> AsyncIterator[str]:
@@ -316,8 +323,10 @@ async def _sse(
                     tool_calls += 1
                 else:
                     yield chunk({}, event.finish_reason)
-                    if include_usage:
-                        yield _data(chunk_base | {"choices": [], "usage": usage_body(event.usage)})
+            if include_usage and record.usage is not None:
+                # The cost is known once the stream has ended and its usage is saved.
+                usage = usage_body(record.usage) | {"cost_usd": f"{record.cost_usd:f}"}
+                yield _data(chunk_base | {"choices": [], "usage": usage})
             yield "data: [DONE]\n\n"
         except ProviderError as exc:
             # The 200 is already sent, so report the failure inside the stream.

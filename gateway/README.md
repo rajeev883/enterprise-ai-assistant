@@ -22,6 +22,7 @@ runs at <http://localhost:8000>, with its API described at <http://localhost:800
 | `GET /v1/models` | The aliases you can ask for |
 | `GET /health` | Liveness, and which providers have credentials. Needs no key |
 | `GET /metrics` | Prometheus metrics. Needs no key, so don't expose it publicly |
+| `GET /status` | Requests, speed and cost of the last days, by provider. Needs no key either, and names no team |
 | `GET /admin/teams` | Every team with its budget, limits and working keys |
 | `POST /admin/teams` | Create a team with a budget and rate limits |
 | `PATCH /admin/teams/{id}` | Change a team's budget or limits |

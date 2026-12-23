@@ -46,6 +46,22 @@ def day(timestamp: str) -> str:
     return f"{moment.day} {moment:%b %Y}"
 
 
+def dollars(amount: float) -> str:
+    """One answer costs a fraction of a cent."""
+    return f"${amount:.2f}" if amount >= 1 or amount == 0 else f"${amount:.4f}"
+
+
+def seconds(value: float) -> str:
+    return f"{value:.1f} s" if value < 10 else f"{value:.0f} s"
+
+
+_PROVIDERS = {"openai": "OpenAI", "openrouter": "OpenRouter", "nvidia": "NVIDIA"}
+
+
+def provider_name(provider: str) -> str:
+    return _PROVIDERS.get(provider, provider.capitalize()) or "The AI model"
+
+
 def show_problem(problem: Problem) -> None:
     """Commands and details are for the person who runs the site. A visitor can't use them."""
     admin = login.is_admin()

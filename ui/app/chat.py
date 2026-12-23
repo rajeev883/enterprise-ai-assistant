@@ -5,7 +5,7 @@ from typing import Any
 import streamlit as st
 from streamlit.delta_generator import DeltaGenerator
 
-from app import guests, login, services
+from app import details, guests, login, services
 from app.run_view import show_run
 from app.services import Problem
 from app.text import formatted, plain, show_answer, show_problem
@@ -18,6 +18,7 @@ _EXAMPLES = {
         "How much can I spend per night on a hotel?",
         "What should I do if I lose my laptop?",
         "How do I ask for time off?",
+        "What is the capital of Australia?",
     ],
     DO: [
         "Read ticket 1001 and send Dana a short reply that explains the hotel price limit",
@@ -32,7 +33,8 @@ _ABOUT = {
 
 # A message is one of
 #   {"role": "user", "text": ..., "mode": ASK or DO}
-#   {"role": "assistant", "answer": ...}, {..., "run": id} or {..., "problem": Problem}
+#   {"role": "assistant", "answer": ..., "question": ...}, {..., "run": id}
+#   or {..., "problem": Problem}
 Message = dict[str, Any]
 
 
@@ -57,6 +59,9 @@ def page() -> None:
             if st.button("Try again", icon=":material/refresh:"):
                 messages.pop()  # the question is then unanswered again
                 st.rerun()
+
+    if messages and "answer" in messages[-1] and mode == ASK:
+        typed = _more_examples(messages) or typed
 
     if messages and messages[-1]["role"] == "user":
         messages.append(_reply(messages[-1]))
@@ -106,10 +111,27 @@ def _welcome(mode: str) -> str | None:
             show_problem(problem)
             return None
     st.caption("For example:")
-    for example in _EXAMPLES[mode]:
-        if st.button(example, key=example):
-            return example
-    return None
+    chosen = _example_buttons(_EXAMPLES[mode])
+    if mode == ASK:
+        st.caption(
+            "The last one isn't in the documents. The assistant should say so, not make "
+            "something up."
+        )
+    return chosen
+
+
+def _more_examples(messages: list[Message]) -> str | None:
+    asked = {message.get("text") for message in messages}
+    if not (left := [example for example in _EXAMPLES[ASK] if example not in asked]):
+        return None
+    st.caption("You could also ask:")
+    return _example_buttons(left)
+
+
+def _example_buttons(examples: list[str]) -> str | None:
+    with st.container(horizontal=True):
+        pressed = [example for example in examples if st.button(example, key=example)]
+    return pressed[0] if pressed else None
 
 
 def _waiting_elsewhere(messages: list[Message]) -> None:
@@ -135,6 +157,8 @@ def _show(message: Message) -> bool:
         show_run(message["run"])
     elif "answer" in message:
         _show_checked(message["answer"])
+        details.show(message["answer"])
+        details.rate(message["answer"], message["question"])
     else:
         st.markdown(plain(message["text"]))
     return False
@@ -158,8 +182,9 @@ def _reply(question: Message) -> Message:
         try:
             if question["mode"] == DO:
                 return {"role": "assistant", "run": services.start_run(question["text"])}
+            text = question["text"]
             with guests.question():
-                return {"role": "assistant", "answer": _stream(question["text"])}
+                return {"role": "assistant", "answer": _stream(text), "question": text}
         except Problem as problem:
             return {"role": "assistant", "problem": problem}
 

@@ -70,6 +70,22 @@ def ask(question: str) -> Iterator[str | dict[str, Any]]:
         raise Problem("The answer was cut off", "Please ask again.")
 
 
+def rate(answer_id: str, helpful: bool, text: tuple[str, str] | None) -> None:
+    """The text is the question and the answer, if they may be stored."""
+    question, answer = text or (None, None)
+    body = {"helpful": helpful, "question": question, "answer": answer}
+    _call(DOCUMENTS, "PUT", f"/ratings/{quote(answer_id, safe='')}", json=body)
+
+
+def withdraw_rating(answer_id: str) -> None:
+    _call(DOCUMENTS, "DELETE", f"/ratings/{quote(answer_id, safe='')}")
+
+
+def ratings(days: int) -> dict[str, Any]:
+    found: dict[str, Any] = _call(DOCUMENTS, "GET", "/ratings", params={"days": days})
+    return found
+
+
 # --- agents ---
 
 
@@ -114,7 +130,13 @@ def forget_note(note_id: str) -> None:
     _call(AGENTS, "DELETE", f"/memory/notes/{quote(note_id, safe='')}")
 
 
-# --- gateway administration ---
+# --- gateway ---
+
+
+def traffic(days: int, timezone: str) -> dict[str, Any]:
+    params = {"days": days, "timezone": timezone}
+    found: dict[str, Any] = _call(GATEWAY, "GET", "/status", params=params)
+    return found
 
 
 class Admin:

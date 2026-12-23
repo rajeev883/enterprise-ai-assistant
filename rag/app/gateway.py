@@ -2,13 +2,14 @@
 
 import asyncio
 import json
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
 
-from app import tracing
+from app import details, tracing
 
 
 class GatewayError(Exception):
@@ -25,9 +26,13 @@ class Gateway:
         self._api_key = api_key
 
     async def complete(self, model: str, system: str, user: str, max_tokens: int) -> str:
+        started = time.perf_counter()
         async with self._post(model, system, user, max_tokens) as response:
             await response.aread()
-            choice = response.json()["choices"][0]
+            body = response.json()
+            choice = body["choices"][0]
+        cost = response.headers.get("x-gateway-cost-usd", "")
+        _record(response, body.get("model") or model, started, cost)
         text = (choice["message"]["content"] or "").strip()
         _check(text, choice["finish_reason"], max_tokens)
         return text
@@ -36,7 +41,8 @@ class Gateway:
         self, model: str, system: str, user: str, max_tokens: int
     ) -> AsyncIterator[str]:
         """The same, but piece by piece. A failure can come after some of the text."""
-        text, finish_reason = "", None
+        started = time.perf_counter()
+        text, finish_reason, served_by, cost = "", None, model, ""
         async with self._post(model, system, user, max_tokens, stream=True) as response:
             async for line in response.aiter_lines():
                 if not line.startswith("data: ") or line == "data: [DONE]":
@@ -44,6 +50,9 @@ class Gateway:
                 event = json.loads(line.removeprefix("data: "))
                 if "error" in event:
                     raise GatewayError(f"LLM gateway: {event['error']['message']}")
+                served_by = event.get("model") or served_by
+                if usage := event.get("usage"):
+                    cost = str(usage.get("cost_usd", ""))
                 for choice in event["choices"]:
                     finish_reason = choice["finish_reason"] or finish_reason
                     if piece := choice["delta"].get("content"):
@@ -51,6 +60,7 @@ class Gateway:
                         yield piece
         if finish_reason is None:
             raise GatewayError("The model's answer was cut off")
+        _record(response, served_by, started, cost)
         _check(text.strip(), finish_reason, max_tokens)
 
     @asynccontextmanager
@@ -69,6 +79,8 @@ class Gateway:
             "max_tokens": max_tokens,
             "stream": stream,
         }
+        if stream:
+            body["stream_options"] = {"include_usage": True}  # it carries the cost
         headers = {"authorization": f"Bearer {self._api_key}"} | tracing.headers()
         url = f"{self._url}/chat/completions"
         try:
@@ -81,6 +93,12 @@ class Gateway:
             raise GatewayError("The LLM gateway took too long to answer", status=504) from exc
         except httpx.HTTPError as exc:
             raise GatewayError("The LLM gateway can't be reached") from exc
+
+
+def _record(response: httpx.Response, model: str, started: float, cost: str) -> None:
+    provider = response.headers.get("x-gateway-provider", "")
+    from_backup = response.headers.get("x-gateway-fallback") == "true"
+    details.add_call(provider, model, started, cost, from_backup)
 
 
 def _check(text: str, finish_reason: str, max_tokens: int) -> None:

@@ -45,12 +45,13 @@ class FakeReranker:
         return [len(words & set(tokenize(text))) / (len(words) or 1) for text in passages]
 
 
-def sse(text: str, finish_reason: str | None = "stop") -> str:
+def sse(text: str, finish_reason: str | None = "stop", **chunk: object) -> str:
     """The text as the gateway streams it, one word at a time."""
     deltas = [({"content": word}, None) for word in re.findall(r"\S+\s*", text)]
     if finish_reason:
         deltas.append(({}, finish_reason))
-    chunks = [{"choices": [{"delta": d, "finish_reason": reason}]} for d, reason in deltas]
+    chunks = [chunk | {"choices": [{"delta": d, "finish_reason": reason}]} for d, reason in deltas]
+    chunks.append(chunk | {"choices": [], "usage": {"cost_usd": "0.002"}})
     return "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks) + "data: [DONE]\n\n"
 
 
@@ -69,10 +70,18 @@ class FakeGateway(httpx.AsyncBaseTransport):
         reply = self.reply(body)
         if isinstance(reply, httpx.Response):
             return reply
+        model = f"{body['model']}-model"
+        headers = {"x-gateway-provider": "fake"}
         if body["stream"]:
-            return httpx.Response(200, text=sse(reply))
+            return httpx.Response(200, headers=headers, text=sse(reply, model=model))
+        # The checker is a backup and costs half as much as the writer.
+        is_writer = body["model"] == "smart"
+        headers |= {
+            "x-gateway-fallback": "false" if is_writer else "true",
+            "x-gateway-cost-usd": "0.002" if is_writer else "0.001",
+        }
         choice = {"message": {"role": "assistant", "content": reply}, "finish_reason": "stop"}
-        return httpx.Response(200, json={"choices": [choice]})
+        return httpx.Response(200, headers=headers, json={"model": model, "choices": [choice]})
 
 
 @pytest.fixture
