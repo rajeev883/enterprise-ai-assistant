@@ -7,6 +7,7 @@ from typing import Any
 
 import streamlit as st
 
+from app import login
 from app.services import Problem
 
 _IMAGE = re.compile(r"!\[([^\]\n]*)\]\([^)\n]*\)")
@@ -46,13 +47,18 @@ def day(timestamp: str) -> str:
 
 
 def show_problem(problem: Problem) -> None:
+    """Commands and details are for the person who runs the site. A visitor can't use them."""
+    admin = login.is_admin()
     with st.container(border=True):
         st.markdown(f":material/error: **{plain(problem.title)}**")
+        if problem.for_admin and not admin:
+            st.markdown("Please tell the person who runs this site.")
+            return
         if problem.advice:
             st.markdown(plain(problem.advice))
         if problem.command:
             st.code(problem.command, language=None)
-        if problem.detail and problem.detail != problem.title:
+        if admin and problem.detail and problem.detail != problem.title:
             with st.expander("Technical details"):
                 st.text(problem.detail)
 

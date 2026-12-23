@@ -1,24 +1,35 @@
 """Whole runs against a real Postgres: API, checkpoints, approvals and audit trail."""
 
+import time
 from uuid import UUID
 
 import httpx
+import jwt
 import pytest
 from conftest import FakeNotes, ScriptedModel, calls, says
 from scripts import AFTER_APPROVAL, REQUEST, SENT_BODY, UNTIL_APPROVAL
 
+from app import auth
 from app.config import Limits, Settings
 from app.gateway import GatewayError
 from app.main import create_app
 from app.replay import Mismatch, replay
 from app.services import Overrides, advance, open_store
 
+SECRET = "a-long-random-value-only-for-tests"
+
+
+def signed_in(user, secret=SECRET, **claims):
+    """What the UI sends for a person who is logged in."""
+    claims = {"sub": user, "aud": "agents", "exp": time.time() + 60} | claims
+    return {"Authorization": f"Bearer {jwt.encode(claims, auth.key(secret), 'HS256')}"}
+
 
 class Service:
     """The API, and a worker that runs a queued run when the test says so."""
 
     def __init__(self, database_url, search, notes):
-        self.settings = Settings(database_url=database_url, patience_seconds=0)
+        self.settings = Settings(database_url=database_url, patience_seconds=0, auth_secret=SECRET)
         self.queue = []
         self.search = search
         self.notes = notes
@@ -56,7 +67,9 @@ async def service(database_url, search):
     async with (
         app.router.lifespan_context(app),
         httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://agents"
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://agents",
+            headers=signed_in("demo"),
         ) as service.api,
     ):
         yield service
@@ -103,13 +116,53 @@ async def test_a_user_sees_and_deletes_only_their_own(service):
     [note] = (await service.get("/memory"))["notes"]
     assert [run["id"] for run in await service.get("/runs")] == [run_id]
 
-    stranger = {"X-User-Id": "someone"}
+    stranger = signed_in("someone")
     assert await service.get("/runs", headers=stranger) == []
     paths = ["/memory/preferences/reply_length", f"/memory/notes/{note['id']}"]
     for headers, status in ((stranger, 404), ({}, 204), ({}, 404)):
         for path in paths:
             assert (await service.api.delete(path, headers=headers)).status_code == status
     assert await service.get("/memory") == {"preferences": {}, "notes": []}
+
+
+async def test_a_request_without_a_valid_token_gets_nothing(service):
+    _, approval = await _until_approval(service)
+    unsigned = jwt.encode({"sub": "demo", "aud": "agents", "exp": time.time() + 60}, None, "none")
+    for headers in (
+        {"Authorization": ""},
+        {"Authorization": "", "X-User-Id": "demo"},
+        {"Authorization": f"Bearer {unsigned}"},
+        signed_in("demo", secret="another-long-random-value-for-tests"),
+        signed_in("demo", exp=time.time() - 60),
+        signed_in("demo", aud="gateway"),
+    ):
+        for path in ("/runs", "/approvals", "/memory", f"/runs/{approval['run_id']}"):
+            assert (await service.api.get(path, headers=headers)).status_code == 401
+        for path in ("/runs", f"/approvals/{approval['id']}"):
+            body = {"message": "Hi", "decision": "approve"}
+            response = await service.api.post(path, json=body, headers=headers)
+            assert response.status_code == 401
+        for path in ("/memory/preferences/x", "/memory/notes/x"):
+            assert (await service.api.delete(path, headers=headers)).status_code == 401
+    assert (await service.api.get("/health", headers={"Authorization": ""})).status_code == 200
+
+
+async def test_without_a_secret_everyone_is_the_demo_user(database_url, search):
+    settings = Settings(database_url=database_url)
+    service = Service(database_url, search, FakeNotes())
+    app = create_app(settings, service.enqueue, service.notes)
+    transport = httpx.ASGITransport(app=app)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=transport, base_url="http://agents") as api,
+    ):
+        await api.post("/runs", json={"message": "Hi"}, headers={"X-User-Id": "someone"})
+    assert [row["user_id"] for row in await service.sql("SELECT user_id FROM runs")] == ["demo"]
+
+
+def test_a_short_secret_is_refused():
+    with pytest.raises(ValueError, match="32"):
+        Settings.from_env({"AUTH_SECRET": "short"})
 
 
 async def test_a_rejection_stops_the_action_and_is_recorded(service):
@@ -127,7 +180,7 @@ async def test_a_rejection_stops_the_action_and_is_recorded(service):
 async def test_an_approval_is_decided_once_and_only_by_its_user(service):
     _, approval = await _until_approval(service)
     url = f"/approvals/{approval['id']}"
-    stranger = {"X-User-Id": "someone"}
+    stranger = signed_in("someone")
     assert await service.get("/approvals", headers=stranger) == []
     response = await service.api.post(url, json={"decision": "approve"}, headers=stranger)
     assert response.status_code == 404

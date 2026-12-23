@@ -54,9 +54,9 @@ signs: otherwise "$300 to $420" turns into a formula.
 
 ## The admin key is typed in
 
-The UI could read the key from its settings, which saves some typing. But then everyone
-who can open the chat could change budgets. It is kept for one browser session, on the
-server. A production system would have logins and roles instead.
+The UI could read the key from its settings, which saves some typing. But then a mistake
+in the login would be enough to change budgets. The key is kept for one browser session, on
+the server. With a login, only the addresses in `ADMIN_EMAILS` get the page at all.
 
 A budget of $0 needs an extra tick, because it blocks a team completely and is easy to
 set by accident. A new key stays on the screen until the person says it is saved, because
@@ -67,3 +67,35 @@ the gateway keeps only its hash.
 "429" and "connection refused" help nobody who just wants an answer. `explain` in
 `app/services.py` turns the known failures into a sentence and a next step, such as the
 command that starts a missing service. The original message is one click away.
+
+## Sign in with Google
+
+Own passwords need hashing, resets and protection against guessing, and a leak hurts people
+on other sites too. Google does all of that for free, and Streamlit supports it. The price
+is that everyone needs a Google account. A company would point the same code at its own
+OpenID Connect provider with `OIDC_METADATA_URL`.
+
+`ALLOWED_EMAILS` is empty at first, so a new site is closed until somebody opens it. The list
+is checked on every page and every call to the agents, not only at the login, because
+Streamlit's cookie lasts 30 days. An address counts only if Google has verified it.
+
+Data is stored under Google's id for the account, not the address. An address can pass to
+another person, and the id also keeps addresses out of the tickets that all users can read.
+
+## The agent service checks for itself
+
+It used to believe a header with the user's name, so whoever could reach it could be anyone.
+Now the UI signs a token that names the user and is valid for a minute. Google's own token
+would not do: it runs out after an hour, while the login goes on. Both services share one
+secret, which is simple, but means that the agent service could make tokens too. A larger
+system would sign with a private key that only the login service has.
+
+Document search takes no token, because all users see the same documents. It has no public
+port.
+
+## Without a login, only this computer
+
+The project should start without a Google account. The danger is putting that setup online by
+accident, so without a login the UI only answers when it is opened as `localhost`. One Google
+setting without the others also keeps it closed. This reads the `Host` header, which a caller
+can fake if the port itself is public, so Docker Compose still binds it to `127.0.0.1`.

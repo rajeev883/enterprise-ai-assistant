@@ -166,6 +166,8 @@ jobs:
           cache-dependency-path: ui/requirements*.txt
       - name: Go through the UI from a question to a sent email
         working-directory: ui
+        env:
+          AUTH_SECRET: only-for-ci-only-for-ci-only-for-ci
         run: |
           pip install -r requirements-dev.txt
           python tests/fake_model.py 11500 &
@@ -179,13 +181,17 @@ jobs:
             echo "ANSWER_MODEL=local"
             echo "VERIFY_MODEL=local"
             echo "AGENT_MODEL=local"
+            echo "AUTH_SECRET=$AUTH_SECRET"
           } >> ../.env
           docker compose --profile agents up -d --wait
           curl --fail --silent http://localhost:8501/_stcore/health
           E2E=1 pytest tests/test_e2e.py
+          # Without a token from the UI, the agent service answers nobody.
+          test "$(curl --silent -o /dev/null -w '%{http_code}' http://localhost:8002/runs)" = 401
+          echo "TOKEN=$(python -c 'from app.login import token; print(token("demo"))')" >> "$GITHUB_ENV"
       - name: Check that the run was traced through all services, and measured
         run: |
-          curl --fail --silent http://localhost:8002/runs -H "Content-Type: application/json" -d '{"message": "What is the hotel limit?"}'
+          curl --fail --silent http://localhost:8002/runs -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{"message": "What is the hotel limit?"}'
           sleep 20  # the run, the next batch of spans and the next scrape
           python observability/check.py
           # A restarted worker has to come back.

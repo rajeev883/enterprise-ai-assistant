@@ -105,6 +105,7 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-http://jaeger:4318}
       CHROMA_HOST: chroma
       ALLOWED_RECIPIENTS: ${ALLOWED_RECIPIENTS:-example.com}
+      AUTH_SECRET: ${AUTH_SECRET:-}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       PGHOST: postgres
       PGUSER: ${POSTGRES_USER:-assistant}
@@ -145,6 +146,13 @@ services:
       GATEWAY_ADMIN_URL: http://gateway:8000
       RAG_URL: http://rag:8001
       AGENTS_URL: http://agents:8002
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      AUTH_SECRET: ${AUTH_SECRET:-}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      ALLOWED_EMAILS: ${ALLOWED_EMAILS:-}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8501}
+      OIDC_METADATA_URL: ${OIDC_METADATA_URL:-}
       GRAFANA_INTERNAL_URL: http://grafana:3000
       GRAFANA_URL: http://localhost:3000
       JAEGER_INTERNAL_URL: http://jaeger:16686

@@ -10,6 +10,7 @@ opentelemetry-sdk==1.46.2
 prometheus-client==0.27.0
 psycopg[binary,pool]==3.3.10
 pydantic==2.14.4
+PyJWT==2.15.1
 # Embeds notes for chromadb 1.5.9, which can't use tokenizers 1.0.
 tokenizers==0.23.3
 uvicorn==0.58.0

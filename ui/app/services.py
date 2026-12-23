@@ -11,9 +11,7 @@ from urllib.parse import quote
 
 import httpx
 
-from app import tracing
-
-USER = os.environ.get("UI_USER_ID") or "demo"  # everyone is this user until there is a login
+from app import login, tracing
 
 # An answer can take minutes on a slow model. The services have shorter limits inside.
 client = httpx.Client(timeout=httpx.Timeout(300, connect=3))
@@ -41,6 +39,7 @@ class Problem(Exception):
     advice: str = ""
     command: str = ""  # to type into PowerShell or a terminal
     detail: str = ""  # what the service said, for whoever has to debug it
+    for_admin: bool = False  # only the person who runs the site can do what it advises
     status: int | None = None
 
 
@@ -173,7 +172,12 @@ def _call(service: Service, method: str, path: str, **kwargs: Any) -> Any:
 
 @contextmanager
 def _request(service: Service, method: str, path: str, **kwargs: Any) -> Iterator[httpx.Response]:
-    headers = {"X-User-Id": USER} | tracing.UNTRACED | kwargs.pop("headers", {})
+    headers = tracing.UNTRACED | kwargs.pop("headers", {})
+    if service is AGENTS:
+        try:
+            headers |= login.headers()
+        except login.NotSignedIn as exc:
+            raise Problem("You are signed out", "Reload the page to sign in again.") from exc
     try:
         with client.stream(method, service.url + path, headers=headers, **kwargs) as response:
             if response.is_error:
@@ -190,6 +194,7 @@ def _request(service: Service, method: str, path: str, **kwargs: Any) -> Iterato
             "Open PowerShell in the project folder, run this, then reload the page:",
             f"docker compose --profile {service.profile} up -d --wait",
             str(exc),
+            for_admin=True,
         ) from exc
 
 
@@ -217,6 +222,15 @@ def explain(detail: str, status: int | None = None, retry_after: str | None = No
             "Create a key on the Admin page. It shows you where to put it.",
             detail=detail,
             status=status,
+            for_admin=True,
+        )
+    if "auth_secret" in text:
+        return Problem(
+            "The agent service doesn't accept this login",
+            "AUTH_SECRET in the .env file must be the same for all services. Start them again.",
+            detail=detail,
+            status=status,
+            for_admin=True,
         )
     if status == 402 or "monthly budget" in text:
         return Problem(
@@ -224,6 +238,7 @@ def explain(detail: str, status: int | None = None, retry_after: str | None = No
             "Raise the team's budget on the Admin page. That works at once.",
             detail=detail,
             status=status,
+            for_admin=True,
         )
     if status == 429 or "http 429" in text or "rate limit" in text:
         return Problem(
@@ -239,6 +254,7 @@ def explain(detail: str, status: int | None = None, retry_after: str | None = No
             "Only the addresses and domains in ALLOWED_RECIPIENTS in the .env file can get email.",
             detail=detail,
             status=status,
+            for_admin=True,
         )
     if "providers failed" in text or "no provider" in text or "is failing" in text:
         return Problem(
@@ -246,6 +262,7 @@ def explain(detail: str, status: int | None = None, retry_after: str | None = No
             "Try again in a minute. If it keeps failing, check the model keys in the .env file.",
             detail=detail,
             status=status,
+            for_admin=True,
         )
     # Errors about what the person typed are short and clear enough as they are.
     return Problem(detail, status=status)

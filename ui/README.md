@@ -29,8 +29,38 @@ and shows the command that starts it. The UI uses about 160 MB of memory.
   for flights?" won't work.
 - **The chat is lost when you reload the page.** Tasks aren't: they are on the Tasks
   page, along with any approval that still waits.
-- **There is no login yet.** Everyone is the user `demo`, so the UI must stay on your own
-  computer. The Admin page asks for `ADMIN_API_KEY`.
+- **Without a login there is one user, `demo`.** The UI then only opens on the computer it
+  runs on. The next section turns the login on.
+- **The Admin page asks for `ADMIN_API_KEY`**, with or without a login.
+
+## Turn on the login
+
+People sign in with their Google account. It is free, and asks Google only for their name,
+address and picture. In the [Google Cloud console](https://console.cloud.google.com/auth/clients):
+
+1. Create a project if you have none, and answer the questions about the app. Choose
+   **External** as the audience.
+2. Under **Clients**, choose **Create client**, then **Web application**.
+3. Under **Authorized redirect URIs**, add `http://localhost:8501/oauth2callback`. For a
+   public site, add `https://your-domain/oauth2callback` too. Google refuses a bare IP
+   address there.
+4. Copy the client ID and the client secret. Google shows the secret only once.
+
+Then fill in `.env`:
+
+| Line | Value |
+|---|---|
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | The two values from Google |
+| `AUTH_SECRET` | A long random value of at least 32 characters |
+| `ADMIN_EMAILS` | Your own Google address |
+| `ALLOWED_EMAILS` | Who else may sign in: addresses, domains, or `*` for anyone. Blank: nobody else |
+| `PUBLIC_URL` | On a public site only: its address, such as `https://your-domain` |
+
+Start the containers again with `docker compose --profile agents up -d --build --wait`. If
+something is missing, the page says what. Open the site at exactly the address in
+`PUBLIC_URL`: with `127.0.0.1` in place of `localhost`, the login doesn't work.
+
+What was done as `demo` stays with `demo`. Each person starts with no tasks and no memory.
 
 ## Settings
 
@@ -43,13 +73,19 @@ and shows the command that starts it. The UI uses about 160 MB of memory.
 | `GRAFANA_INTERNAL_URL` | the same | Where the UI checks if Grafana runs |
 | `JAEGER_URL`, `JAEGER_INTERNAL_URL` | `http://localhost:16686` | The same for Jaeger |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | none | Where traces go. Without it, there are none |
-| `UI_USER_ID` | `demo` | The user whose tasks and memory are shown |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | none | Turn on the login, as described above |
+| `AUTH_SECRET` | none | Signs the login cookie and the tokens for the agent service |
+| `ADMIN_EMAILS`, `ALLOWED_EMAILS` | none | Who sees the Admin page, and who else may sign in |
+| `PUBLIC_URL` | `http://localhost:8501` | The address that people open |
+| `OIDC_METADATA_URL` | Google's | Another OpenID Connect provider instead of Google |
 
 ## Files
 
 | Path | Contents |
 |---|---|
-| `main.py` | The list of pages |
+| `main.py` | The list of pages, once `login.py` lets the person in |
+| `app/login.py` | Who is signed in, what they may see, and the token for the agent service |
+| `app/start.py` | Writes Streamlit's login settings from the environment, then starts it |
 | `app/services.py` | All calls to other services, and what to tell a person when one fails |
 | `app/tracing.py` | Starts a trace for each question, task and decision |
 | `app/text.py` | Makes text from models and documents safe to show |
@@ -67,7 +103,7 @@ python -m venv .venv
 pip install -r requirements-dev.txt
 pytest
 ruff check . && mypy
-streamlit run main.py
+python -m app.start
 ```
 
 The tests run the pages without a browser, against faked services. `tests/test_e2e.py`

@@ -12,12 +12,13 @@ from uuid import UUID
 
 import psycopg
 import psycopg_pool
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, StringConstraints
 
 from app import approvals, tracing
+from app.auth import User
 from app.config import Settings
 from app.memory import Note, Notes
 from app.services import actions, open_notes, open_store
@@ -88,15 +89,6 @@ class MemoryOut(BaseModel):
     notes: list[Note]
 
 
-async def current_user(x_user_id: Annotated[str, Header(max_length=100)] = "demo") -> str:
-    """Who is asking. It is taken on trust, because there is no login yet: the service
-    listens on this computer only."""
-    return x_user_id
-
-
-User = Annotated[str, Depends(current_user)]
-
-
 async def _enqueue(run_id: UUID) -> None:
     from app.worker import advance_run
 
@@ -116,6 +108,7 @@ def create_app(
         async with open_store(config) as (_, store):
             app.state.store = store
             app.state.enqueue = enqueue
+            app.state.auth_secret = config.auth_secret
             app.state.actions = {tool.name: tool for tool in actions(store, config)}
             app.state.open_notes = lambda: notes or open_notes(config)
             yield
