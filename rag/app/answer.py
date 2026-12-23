@@ -45,6 +45,8 @@ Reply with one line per claim and nothing else, in this form:
 2: UNSUPPORTED
 """
 
+# How gpt-oss models cite: 【1】 or 【1†source】, whatever the prompt asks for.
+_GPT_OSS_CITATION = re.compile(r"【(\d+(?:\s*,\s*\d+)*)(?:†[^】]*)?】")
 _CITATION = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
 _CITATION_AFTER_STOP = re.compile(r"([.!?])((?:\s*\[\d+(?:\s*,\s*\d+)*\])+)")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(*])")
@@ -112,7 +114,7 @@ class Answerer:
         return self._answer_model, ANSWER_PROMPT, user, _MAX_TOKENS
 
     async def _check(self, draft: str, numbered: dict[int, Passage]) -> Answer:
-        claims = split_claims(draft)
+        claims = split_claims(_GPT_OSS_CITATION.sub(r"[\1]", draft))
         # First check, without a model: the cited passage must have been retrieved.
         checkable = [c for c in claims if c.cited and all(n in numbered for n in c.cited)]
         with telemetry.stage("verify"):

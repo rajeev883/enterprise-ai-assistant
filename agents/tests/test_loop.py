@@ -105,3 +105,13 @@ def test_a_tool_call_goes_back_with_its_signature_and_valid_json():
     [sent_back] = reply.message["tool_calls"]
     assert json.loads(sent_back["function"]["arguments"]) == {}
     assert sent_back["extra_content"] == {"google": {"thought_signature": "abc"}}
+
+
+def test_citations_in_gpt_oss_style_become_plain_ones():
+    call = calls(("draft_email", {"subject": "Hi", "body": "$300 a night【1†source】."}))
+    raw = call["tool_calls"][0]["function"]["arguments"]
+    for written in (raw, json.dumps(json.loads(raw), ensure_ascii=False)):
+        call["tool_calls"][0]["function"]["arguments"] = written
+        reply = parse_reply(_body(call | {"content": "The limit is $300【1】【2, 3】."}))
+        assert reply.text == "The limit is $300[1][2, 3]."
+        assert json.loads(reply.tool_calls[0].arguments)["body"] == "$300 a night[1]."

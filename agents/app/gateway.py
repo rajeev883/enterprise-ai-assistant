@@ -1,6 +1,7 @@
 """Calls the LLM gateway. The agents never talk to a model provider directly."""
 
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
@@ -11,6 +12,13 @@ import httpx
 from app.http import CallFailed, post_patiently
 
 ChatMessage = dict[str, Any]  # one message in OpenAI's format
+
+
+# How gpt-oss models cite: 【1】 or 【1†source】, whatever the prompt asks for. In a tool
+# call's JSON, the characters may be escaped.
+_GPT_OSS_CITATION = re.compile(
+    r"(?:【|\\u3010)(\d+(?:\s*,\s*\d+)*)(?:(?:†|\\u2020).*?)?(?:】|\\u3011)"
+)
 
 
 class GatewayError(Exception):
@@ -82,10 +90,11 @@ def parse_reply(body: dict[str, Any], cost_usd: Decimal = Decimal(0)) -> Reply:
     try:
         choice = body["choices"][0]
         message = choice["message"]
-        text = (message.get("content") or "").strip()
+        text = _plain_citations(message.get("content") or "").strip()
         raw_calls = message.get("tool_calls") or []
         calls = tuple(
-            ToolCall(c["id"], c["function"]["name"], c["function"]["arguments"]) for c in raw_calls
+            ToolCall(c["id"], c["function"]["name"], _plain_citations(c["function"]["arguments"]))
+            for c in raw_calls
         )
         tokens = int((body.get("usage") or {}).get("total_tokens") or 0)
     except (KeyError, IndexError, TypeError) as exc:
@@ -100,6 +109,10 @@ def parse_reply(body: dict[str, Any], cost_usd: Decimal = Decimal(0)) -> Reply:
         # Sent back whole, because Gemini's calls carry a signature it checks.
         back["tool_calls"] = [_repaired(call) for call in raw_calls]
     return Reply(text, calls, back, str(body.get("model") or ""), tokens, cost_usd)
+
+
+def _plain_citations(text: str) -> str:
+    return _GPT_OSS_CITATION.sub(r"[\1]", text)
 
 
 def _repaired(call: dict[str, Any]) -> dict[str, Any]:
