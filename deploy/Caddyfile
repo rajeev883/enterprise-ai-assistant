@@ -1,8 +1,9 @@
 # Caddy gets the HTTPS certificate for this name by itself, and renews it.
 {$SITE_ADDRESS} {
 	# Streamlit's own metrics are for the operator only.
-	@private path /_stcore/metrics*
-	respond @private 404
+	handle /_stcore/metrics* {
+		respond 404
+	}
 
 	request_body {
 		max_size 1MB
