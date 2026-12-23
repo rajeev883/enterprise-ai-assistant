@@ -32,6 +32,11 @@
 - For the UI: `POST /ask/stream` in the RAG service, `GET /runs` and `DELETE /memory/...`
   in the agent service, and `GET /admin/teams` in the gateway.
 - An end-to-end test in CI that goes through the UI from a question to a sent email.
+- Tracing with OpenTelemetry. A question or a task is one trace from the UI to the
+  provider that answered, also when it waits for an approval in between. Jaeger shows
+  the traces, in the `observability` profile.
+- Grafana dashboards for document search, agent runs, and cost against budget, and the
+  metrics behind them. The agents had no metrics before.
 - CI that runs ruff, mypy and the tests.
 - RAG service (spec Section 5): `POST /ingest`, `POST /ask` and `GET /sources/{id}`.
   It reads Markdown, HTML and PDF, searches with ChromaDB and BM25, reranks, and
@@ -41,6 +46,8 @@
 
 ### Changed
 
+- The gateway, document search and the agents write their logs as JSON, with the id of
+  the trace that a line belongs to.
 - `GET /memory` returns each note with its id, so that it can be deleted.
 
 ### Fixed

@@ -4,6 +4,9 @@ chromadb==1.5.9
 fastapi==0.168.4
 httpx==0.29.0
 markdown-it-py==4.4.0
+opentelemetry-exporter-otlp-proto-http==1.46.2
+opentelemetry-instrumentation-fastapi==0.67b2
+opentelemetry-sdk==1.46.2
 prometheus-client==0.27.0
 pydantic==2.14.4
 pypdf==7.4.2

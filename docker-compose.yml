@@ -2,7 +2,7 @@
 #   docker compose up -d                                      Postgres + Redis
 #   docker compose --profile gateway up -d --build            ... + gateway and UI
 #   docker compose --profile gateway --profile ollama up -d   ... + local model
-#   docker compose --profile gateway --profile observability up -d   ... + dashboard
+#   docker compose --profile gateway --profile observability up -d   ... + dashboards and traces
 #   docker compose --profile rag up -d --build                gateway + document search
 #   docker compose --profile agents up -d --build             ... + agents and their worker
 # Ports bind to 127.0.0.1 so nothing is reachable from the network.
@@ -40,6 +40,7 @@ services:
     environment:
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://ollama:11434}
       REDIS_URL: redis://redis:6379/0
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-http://jaeger:4318}
       PGHOST: postgres
       PGUSER: ${POSTGRES_USER:-assistant}
       PGPASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env first}
@@ -77,6 +78,7 @@ services:
       RERANKER_MODEL: ${RERANKER_MODEL:-}
       CHROMA_HOST: chroma
       INDEX_DIR: /srv/data
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-http://jaeger:4318}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       PGHOST: postgres
       PGUSER: ${POSTGRES_USER:-assistant}
@@ -100,6 +102,7 @@ services:
       AGENT_MODEL: ${AGENT_MODEL:-smart}
       RAG_URL: http://rag:8001
       REDIS_URL: redis://redis:6379/1
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-http://jaeger:4318}
       CHROMA_HOST: chroma
       ALLOWED_RECIPIENTS: ${ALLOWED_RECIPIENTS:-example.com}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -125,7 +128,10 @@ services:
     profiles: ["agents"]
     image: enterprise-ai-assistant-agents
     command: celery -A app.worker worker --loglevel INFO --concurrency ${AGENT_WORKERS:-1}
-    environment: *agents-environment
+    environment:
+      <<: *agents-environment
+      PROMETHEUS_MULTIPROC_DIR: /tmp/metrics
+    tmpfs: ["/tmp/metrics:mode=1777"]  # empty at each start, as the metrics need it
     depends_on:
       agents: {condition: service_healthy}  # it creates the tables
     volumes: ["agents_data:/srv/data"]  # results of the eval
@@ -141,6 +147,9 @@ services:
       AGENTS_URL: http://agents:8002
       GRAFANA_INTERNAL_URL: http://grafana:3000
       GRAFANA_URL: http://localhost:3000
+      JAEGER_INTERNAL_URL: http://jaeger:16686
+      JAEGER_URL: http://localhost:16686
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-http://jaeger:4318}
     depends_on:
       gateway: {condition: service_healthy}
     ports: ["127.0.0.1:8501:8501"]
@@ -155,6 +164,16 @@ services:
     ports: ["127.0.0.1:11434:11434"]
     volumes: ["ollama_data:/root/.ollama"]
     mem_limit: 3g
+
+  # Receives the traces and shows them. Jaeger 2 is built on the OpenTelemetry Collector,
+  # so there is no separate collector. It keeps the latest traces in memory only.
+  jaeger:
+    profiles: ["observability"]
+    image: jaegertracing/jaeger:2.23.0
+    command: ["--set=extensions.jaeger_storage.backends.some_storage.memory.max_traces=2000"]
+    environment: {GOMEMLIMIT: 200MiB}
+    ports: ["127.0.0.1:16686:16686"]
+    mem_limit: 256m
 
   prometheus:
     profiles: ["observability"]

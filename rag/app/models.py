@@ -31,7 +31,9 @@ class LocalEmbedder:
         )
 
     def embed_passages(self, texts: Sequence[str]) -> list[Vector]:
-        vectors = self._model.encode(list(texts), normalize_embeddings=True, batch_size=16)
+        vectors = self._model.encode(
+            list(texts), normalize_embeddings=True, batch_size=16, show_progress_bar=False
+        )
         return [[float(value) for value in vector] for vector in vectors]
 
     def embed_query(self, text: str) -> Vector:
@@ -49,4 +51,7 @@ class LocalReranker:
 
     def score(self, question: str, passages: Sequence[str]) -> list[float]:
         pairs = [(question, passage) for passage in passages]
-        return [float(score) for score in self._model.predict(pairs, batch_size=16)]
+        return [
+            float(score)
+            for score in self._model.predict(pairs, batch_size=16, show_progress_bar=False)
+        ]

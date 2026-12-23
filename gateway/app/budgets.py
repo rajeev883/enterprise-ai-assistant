@@ -151,3 +151,26 @@ async def usage_this_month(pool: Pool) -> list[TeamUsage]:
         """
     )
     return [TeamUsage(**row) for row in rows]
+
+
+@dataclass(frozen=True, slots=True)
+class TeamSpend:
+    team: str
+    monthly_budget_usd: Decimal
+    this_month_usd: Decimal
+    today_usd: Decimal
+
+
+async def spend_by_team(pool: Pool) -> list[TeamSpend]:
+    rows = await pool.fetch(
+        f"""
+        SELECT t.name AS team, t.monthly_budget_usd,
+               coalesce(sum(u.cost_usd), 0) AS this_month_usd,
+               coalesce(sum(u.cost_usd) FILTER (
+                   WHERE u.ts >= date_trunc('day', now(), 'UTC')), 0) AS today_usd
+        FROM teams t
+        LEFT JOIN usage_logs u ON u.team_id = t.id AND u.ts >= {MONTH_START}
+        GROUP BY t.id
+        """
+    )
+    return [TeamSpend(**row) for row in rows]

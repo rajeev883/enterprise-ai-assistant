@@ -20,10 +20,16 @@ from redis.asyncio import BlockingConnectionPool, Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 
-from app import admin, telemetry
+from app import admin, telemetry, tracing
 from app.auth import AdminDisabled, InvalidAdminKey, InvalidApiKey, Team, require_team
 from app.breaker import CircuitBreaker
-from app.budgets import BudgetExceeded, UsageRecord, check_budget, estimate_input_tokens
+from app.budgets import (
+    BudgetExceeded,
+    UsageRecord,
+    check_budget,
+    estimate_input_tokens,
+    spend_by_team,
+)
 from app.config import GatewayConfig, load_config
 from app.db import Pool, migrate, open_pool, sync_prices
 from app.providers.base import (
@@ -59,9 +65,8 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        logging.basicConfig(level=(settings.get("LOG_LEVEL") or "INFO").upper())
-        # httpx logs every request URL at INFO, which is noise here.
-        logging.getLogger("httpx").setLevel(logging.WARNING)
+        tracing.start_logs((settings.get("LOG_LEVEL") or "INFO").upper())
+        tracing.start("gateway", settings)
         read_timeout = float(settings.get("PROVIDER_TIMEOUT_SECONDS") or 120)
         gateway_config = config or load_config()
         redis_client = redis or _connect_redis(settings)
@@ -89,6 +94,7 @@ def create_app(
             logger.info("configured providers: %s", app.state.router.configured_providers)
             yield
         await redis_client.aclose()
+        tracing.stop()
 
     app = FastAPI(title="LLM gateway", lifespan=lifespan)
     app.add_api_route("/health", health, methods=["GET"])
@@ -115,6 +121,7 @@ def create_app(
     app.add_exception_handler(HTTPException, _on_http_exception)
     for error in (asyncpg.PostgresError, asyncpg.InterfaceError, OSError, TimeoutError):
         app.add_exception_handler(error, _on_database_down)
+    tracing.trace_requests(app)
     return app
 
 
@@ -142,6 +149,7 @@ async def health(request: Request) -> dict[str, Any]:
 async def metrics(request: Request) -> Response:
     state = request.app.state
     await telemetry.refresh_circuit_state(state.breaker, state.router.configured_providers)
+    telemetry.show_spend(await spend_by_team(state.pool))
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
@@ -165,8 +173,9 @@ async def chat_completions(body: ChatCompletionRequest, request: Request, caller
     router.chain(body.model)  # an unknown alias shouldn't use up the rate limit
     record = UsageRecord(caller, body.model, estimate)
     try:
-        await check_budget(state.pool, caller)
-        await state.limiter.take(caller.team_id, caller.rpm_limit, caller.tpm_limit, estimate)
+        with tracing.tracer.start_as_current_span("check budget and limits"):
+            await check_budget(state.pool, caller)
+            await state.limiter.take(caller.team_id, caller.rpm_limit, caller.tpm_limit, estimate)
     except BudgetExceeded:
         telemetry.observe_refusal(caller, "budget_exceeded")
         raise
@@ -269,6 +278,7 @@ async def _finish(record: UsageRecord, pool: Pool, limiter: RateLimiter) -> None
             usage.input_tokens + usage.output_tokens,
         )
     telemetry.observe_request(record, time.monotonic() - record.started)
+    telemetry.describe_request(record)
 
 
 def _route_headers(route: Route) -> dict[str, str]:

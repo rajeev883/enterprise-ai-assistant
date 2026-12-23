@@ -20,7 +20,9 @@ from functools import partial
 from typing import TypeVar, cast
 
 import httpx
+from opentelemetry.trace import SpanKind, StatusCode, get_current_span
 
+from app import tracing
 from app.breaker import CircuitBreaker
 from app.config import GatewayConfig, Target
 from app.providers import build_provider
@@ -139,20 +141,32 @@ class Router:
             return await anext(events)
 
         route, first = await self._first_success(alias, request, call)
-        return route, self._rest_of_stream(route.provider.name, first, events)
+        return route, self._rest_of_stream(route, first, events)
 
     async def _rest_of_stream(
-        self, provider: str, first: StreamEvent, events: AsyncGenerator[StreamEvent, None]
+        self, route: Route, first: StreamEvent, events: AsyncGenerator[StreamEvent, None]
     ) -> AsyncGenerator[StreamEvent, None]:
-        # aclosing() ends the provider call if the caller disconnects.
-        async with aclosing(events):
-            try:
-                yield first
-                async for event in events:
-                    yield event
-            except ProviderError:
-                await self._breaker.record_failure(provider)
-                raise
+        provider = route.provider.name
+        # Not made the current span: a generator can be closed from another task, and
+        # OpenTelemetry can't restore the previous span from there.
+        span = tracing.tracer.start_span(
+            f"{_span_name(route)}: after the first token",
+            kind=SpanKind.CLIENT,
+            attributes=_span_attributes(route),
+        )
+        try:
+            # aclosing() ends the provider call if the caller disconnects.
+            async with aclosing(events):
+                try:
+                    yield first
+                    async for event in events:
+                        yield event
+                except ProviderError as exc:
+                    span.set_status(StatusCode.ERROR, exc.message)
+                    await self._breaker.record_failure(provider)
+                    raise
+        finally:
+            span.end()
         await self._breaker.record_success(provider)
 
     async def _first_success(
@@ -168,7 +182,10 @@ class Router:
             nonlocal waited
             start = time.monotonic()
             try:
-                return await call(route, prepared)
+                with tracing.tracer.start_as_current_span(
+                    _span_name(route), kind=SpanKind.CLIENT, attributes=_span_attributes(route)
+                ):
+                    return await call(route, prepared)
             finally:
                 waited += time.monotonic() - start
 
@@ -182,6 +199,7 @@ class Router:
             name = route.provider.name
             if not await self._breaker.allow(name):
                 logger.info("skipped: alias=%s provider=%s circuit is open", alias, name)
+                get_current_span().add_event("circuit open", {"gen_ai.provider.name": name})
                 continue
             route, prepared = _fit_to_target(route, request)
             try:
@@ -225,6 +243,19 @@ class Router:
 
     def _has(self, target: Target) -> bool:
         return target.provider in self._providers
+
+
+def _span_name(route: Route) -> str:
+    return f"{route.provider.name} {route.target.model}"
+
+
+def _span_attributes(route: Route) -> dict[str, str | bool]:
+    return {
+        "gen_ai.operation.name": "chat",
+        "gen_ai.provider.name": route.provider.name,
+        "gen_ai.request.model": route.target.model,
+        "gateway.fallback": route.is_fallback,
+    }
 
 
 def _fit_to_target(route: Route, request: CompletionRequest) -> tuple[Route, CompletionRequest]:

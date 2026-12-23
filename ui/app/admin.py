@@ -15,6 +15,8 @@ Team = dict[str, Any]
 GRAFANA_URL = os.environ.get("GRAFANA_URL") or "http://localhost:3000"
 # Where this service finds Grafana, which isn't where the browser does.
 _GRAFANA_CHECK = os.environ.get("GRAFANA_INTERNAL_URL") or GRAFANA_URL
+JAEGER_URL = os.environ.get("JAEGER_URL") or "http://localhost:16686"
+_JAEGER_CHECK = os.environ.get("JAEGER_INTERNAL_URL") or JAEGER_URL
 
 
 def page() -> None:
@@ -199,7 +201,9 @@ def _do(action: Callable[[], None], done: str = "") -> None:
 def _dashboard() -> None:
     st.subheader("Charts")
     if services.is_up(f"{_GRAFANA_CHECK}/api/health"):
-        st.link_button("Open the Grafana dashboard", GRAFANA_URL, icon=":material/monitoring:")
+        st.link_button("Open the Grafana dashboards", GRAFANA_URL, icon=":material/monitoring:")
+        if services.is_up(_JAEGER_CHECK):
+            st.link_button("Open the traces", JAEGER_URL, icon=":material/timeline:")
         return
-    st.markdown("Grafana isn't running. It needs about 450 MB of memory. To start it:")
+    st.markdown("Grafana isn't running. It needs about 500 MB of memory. To start it:")
     st.code("docker compose --profile gateway --profile observability up -d --wait", language=None)

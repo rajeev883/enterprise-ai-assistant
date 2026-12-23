@@ -6,6 +6,7 @@ from typing import Any
 import httpx
 from pydantic import Field
 
+from app import tracing
 from app.http import CallFailed, post_patiently
 from app.run import Run
 from app.tools.base import Arguments, Tool, ToolError
@@ -23,7 +24,12 @@ def rag_search(client: httpx.AsyncClient, url: str, patience: float) -> Tool[Sea
     async def run(arguments: Search, run: Run) -> dict[str, Any]:
         try:
             response = await post_patiently(
-                client, "Document search", f"{url}/ask", {"question": arguments.question}, patience
+                client,
+                "Document search",
+                f"{url}/ask",
+                {"question": arguments.question},
+                patience,
+                tracing.headers(),
             )
         except CallFailed as exc:
             raise ToolError(str(exc), "unavailable") from exc

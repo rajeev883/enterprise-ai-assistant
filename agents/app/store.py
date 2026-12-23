@@ -3,6 +3,7 @@
 import logging
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -59,6 +60,12 @@ async def migrate(pool: Pool) -> None:
                 logger.info("applied migration %s", path.name)
 
 
+@dataclass(frozen=True)
+class RunFigures:
+    seconds: float  # without the time spent waiting for a person
+    steps: int
+
+
 class Store:
     def __init__(self, pool: Pool) -> None:
         self._pool = pool
@@ -74,9 +81,12 @@ class Store:
 
     # --- runs ---
 
-    async def create_run(self, user_id: str, request: str) -> UUID:
+    async def create_run(self, user_id: str, request: str, trace_parent: str | None = None) -> UUID:
         row = await self._one(
-            "INSERT INTO runs (user_id, input) VALUES (%s, %s) RETURNING id", user_id, request
+            "INSERT INTO runs (user_id, input, trace_parent) VALUES (%s, %s, %s) RETURNING id",
+            user_id,
+            request,
+            trace_parent,
         )
         assert row is not None
         run_id: UUID = row["id"]
@@ -119,6 +129,18 @@ class Store:
                 (step.tokens, step.cost_usd, int(step.type == "tool"), run_id),
             )
 
+    async def figures(self, run_id: UUID) -> RunFigures:
+        row = await self._one(
+            "SELECT count(s.id) AS steps, extract(epoch FROM now() - r.created_at - ("
+            "  SELECT coalesce(sum(decided_at - created_at), interval '0') FROM approvals"
+            "  WHERE run_id = r.id AND decided_at IS NOT NULL"
+            "))::float8 AS seconds "
+            "FROM runs r LEFT JOIN run_steps s ON s.run_id = r.id WHERE r.id = %s GROUP BY r.id",
+            run_id,
+        )
+        assert row is not None
+        return RunFigures(**row)
+
     async def unfinished(self) -> list[UUID]:
         """Runs that a worker should be working on, whether or not the queue knows."""
         rows = await self._all(
@@ -145,16 +167,19 @@ class Store:
 
     async def request_approval(
         self, run_id: UUID, interrupt_id: str, action: str, args: Row, reason: str
-    ) -> None:
-        await self._all(
+    ) -> bool:
+        """False if this pause already has its approval."""
+        row = await self._one(
             "INSERT INTO approvals (run_id, interrupt_id, action, args_json, reason) "
-            "VALUES (%s, %s, %s, %s, %s) ON CONFLICT (run_id, interrupt_id) DO NOTHING",
+            "VALUES (%s, %s, %s, %s, %s) ON CONFLICT (run_id, interrupt_id) DO NOTHING "
+            "RETURNING id",
             run_id,
             interrupt_id,
             action,
             Jsonb(args),
             reason,
         )
+        return row is not None
 
     async def pending_approvals(self, user_id: str) -> list[Row]:
         return await self._all(

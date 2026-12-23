@@ -4,8 +4,9 @@ import asyncio
 import json
 import logging
 import os
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+import time
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from typing import Annotated, Any
 
@@ -19,14 +20,14 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field, StringConstraints
 
-from app import db
+from app import db, telemetry, tracing
 from app.answer import Answer, Answerer
 from app.config import Settings
 from app.documents import Chunk, RawDocument
 from app.gateway import Gateway, GatewayError
 from app.ingest import Ingestor, open_keywords
 from app.models import Embedder, LocalEmbedder, LocalReranker, Reranker
-from app.retrieval import Retriever
+from app.retrieval import Passage, Retriever
 from app.store import VectorStore
 
 logger = logging.getLogger("rag")
@@ -131,8 +132,8 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        logging.basicConfig(level=config.log_level)
-        logging.getLogger("httpx").setLevel(logging.WARNING)
+        tracing.start_logs(config.log_level)
+        tracing.start("rag", os.environ)
         embedder = given.embedder or await asyncio.to_thread(LocalEmbedder, config.embedding_model)
         reranker = given.reranker or await asyncio.to_thread(LocalReranker, config.reranker_model)
         chroma = given.chroma or await asyncio.to_thread(
@@ -168,6 +169,7 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
             )
             logger.info("ready with %d passages", len(keywords))
             yield
+        tracing.stop()
 
     app = FastAPI(title="RAG service", lifespan=lifespan)
     app.add_api_route("/health", health, methods=["GET"])
@@ -179,6 +181,7 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
     app.add_exception_handler(GatewayError, _on_gateway_error)
     for error in _STORE_ERRORS:
         app.add_exception_handler(error, _on_store_down)
+    tracing.trace_requests(app)
     return app
 
 
@@ -187,7 +190,8 @@ async def health(request: Request) -> dict[str, Any]:
     return {"status": "ok", "passages": len(request.app.state.retriever.keywords)}
 
 
-async def metrics() -> Response:
+async def metrics(request: Request) -> Response:
+    telemetry.PASSAGES.set(len(request.app.state.retriever.keywords))
     return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
 
@@ -222,8 +226,33 @@ async def ingest(
 
 async def ask(body: Question, request: Request) -> AnswerOut:
     state = request.app.state
-    passages = await asyncio.to_thread(state.retriever.retrieve, body.question, state.passages)
-    return AnswerOut.of(await state.answerer.answer(body.question, passages))
+    with _measured():
+        passages = await _search(state, body.question)
+        return AnswerOut.of(await state.answerer.answer(body.question, passages))
+
+
+async def _search(state: Any, question: str) -> list[Passage]:
+    with telemetry.stage("retrieve"):
+        found: list[Passage] = await asyncio.to_thread(
+            state.retriever.retrieve, question, state.passages
+        )
+    return found
+
+
+@contextmanager
+def _measured() -> Iterator[None]:
+    """Time a question that gets an answer, and count one that gets an error."""
+    started = time.perf_counter()
+    try:
+        yield
+    except GatewayError as exc:
+        # A budget or rate limit is the caller's to solve, unlike an outage.
+        telemetry.FAILURES.labels("limit" if exc.status in (402, 429) else "gateway").inc()
+        raise
+    except _STORE_ERRORS:
+        telemetry.FAILURES.labels("storage").inc()
+        raise
+    telemetry.ANSWER_SECONDS.observe(time.perf_counter() - started)
 
 
 async def ask_stream(body: Question, request: Request) -> StreamingResponse:
@@ -241,12 +270,13 @@ async def ask_stream(body: Question, request: Request) -> StreamingResponse:
 
 async def _answer_lines(state: Any, question: str) -> AsyncIterator[str]:
     try:
-        passages = await asyncio.to_thread(state.retriever.retrieve, question, state.passages)
-        async for part in state.answerer.answer_live(question, passages, state.stream):
-            if isinstance(part, Answer):
-                yield _line({"answer": AnswerOut.of(part).model_dump()})
-            else:
-                yield _line({"draft": part})
+        with _measured():
+            passages = await _search(state, question)
+            async for part in state.answerer.answer_live(question, passages, state.stream):
+                if isinstance(part, Answer):
+                    yield _line({"answer": AnswerOut.of(part).model_dump()})
+                else:
+                    yield _line({"draft": part})
     except GatewayError as exc:
         # The 200 was sent with the first line, so the status goes in the line.
         yield _error_line(exc.status, str(exc), exc.retry_after)

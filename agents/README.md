@@ -131,6 +131,7 @@ can be set in `.env`.
 | `app/memory.py` | Preferences in Postgres, notes in ChromaDB |
 | `app/services.py` | Starts and resumes runs |
 | `app/worker.py`, `app/main.py` | The Celery worker and the API |
+| `app/tracing.py`, `app/telemetry.py` | Traces, logs and metrics |
 | `app/replay.py` | Runs a run again from its audit trail |
 | `eval/` | Tasks, the single agent and the comparison |
 

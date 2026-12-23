@@ -12,6 +12,7 @@ approval, or be cut off by a restart, and carry on from its last finished node.
 import json
 import logging
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, TypedDict
 
@@ -22,7 +23,7 @@ from langgraph.runtime import Runtime
 from langgraph.types import interrupt
 from pydantic import Field
 
-from app import prompts
+from app import prompts, tracing
 from app.gateway import GatewayError
 from app.loop import run_agent
 from app.memory import Notes, Preferences, note_for, save_preference
@@ -431,6 +432,19 @@ def _as_draft(text: str) -> str:
     return json.dumps({"subject": "Your request", "body": text})
 
 
+def _traced(
+    node: Callable[[State, Runtime[Context]], Awaitable[State]],
+) -> Any:
+    name = node.__name__
+
+    # LangGraph reads these annotations to know what to pass.
+    async def run_node(state: State, runtime: Runtime[Context]) -> State:
+        with tracing.tracer.start_as_current_span(name):
+            return await node(state, runtime)
+
+    return run_node
+
+
 def build_graph(checkpointer: BaseCheckpointSaver[Any]) -> CompiledStateGraph[Any, Any, Any, Any]:
     graph = StateGraph(State, context_schema=Context)
     for node in (
@@ -440,11 +454,12 @@ def build_graph(checkpointer: BaseCheckpointSaver[Any]) -> CompiledStateGraph[An
         writer,
         reviewer,
         actor,
-        approval,
         execute,
         remember,
     ):
-        graph.add_node(node.__name__, node)
+        graph.add_node(node.__name__, _traced(node))
+    # It only waits, and `interrupt` would show up in the trace as an error.
+    graph.add_node("approval", approval)
     graph.add_edge(START, "recall")
     graph.add_edge("recall", "supervisor")
     graph.add_edge("researcher", "supervisor")

@@ -8,6 +8,8 @@ from typing import Any
 
 import httpx
 
+from app import tracing
+
 
 class GatewayError(Exception):
     def __init__(self, message: str, status: int = 502, retry_after: str | None = None) -> None:
@@ -67,7 +69,7 @@ class Gateway:
             "max_tokens": max_tokens,
             "stream": stream,
         }
-        headers = {"authorization": f"Bearer {self._api_key}"}
+        headers = {"authorization": f"Bearer {self._api_key}"} | tracing.headers()
         url = f"{self._url}/chat/completions"
         try:
             async with self._client.stream("POST", url, headers=headers, json=body) as response:

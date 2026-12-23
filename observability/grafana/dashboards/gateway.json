@@ -2,6 +2,7 @@
   "uid": "llm-gateway",
   "title": "LLM gateway",
   "tags": [
+    "assistant",
     "gateway"
   ],
   "timezone": "browser",
@@ -11,6 +12,25 @@
     "from": "now-30m",
     "to": "now"
   },
+  "links": [
+    {
+      "type": "dashboards",
+      "title": "Dashboards",
+      "tags": [
+        "assistant"
+      ],
+      "asDropdown": true,
+      "includeVars": false,
+      "keepTime": true
+    },
+    {
+      "type": "link",
+      "title": "Traces",
+      "url": "http://localhost:16686",
+      "targetBlank": true,
+      "icon": "external link"
+    }
+  ],
   "templating": {
     "list": [
       {

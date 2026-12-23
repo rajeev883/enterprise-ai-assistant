@@ -9,6 +9,7 @@ from typing import Any, Protocol
 
 import httpx
 
+from app import tracing
 from app.http import CallFailed, post_patiently
 
 ChatMessage = dict[str, Any]  # one message in OpenAI's format
@@ -77,7 +78,7 @@ class Gateway:
                 f"{self._url}/chat/completions",
                 body,
                 self._patience,
-                {"authorization": f"Bearer {self._api_key}"},
+                {"authorization": f"Bearer {self._api_key}"} | tracing.headers(),
             )
         except CallFailed as exc:
             raise GatewayError(str(exc)) from exc
