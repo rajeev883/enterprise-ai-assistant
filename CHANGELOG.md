@@ -41,7 +41,8 @@
   in, and only admins see the Admin page. Each person has their own tasks, approvals and
   memory. Without the login, the UI only opens on the computer it runs on.
 - Deployment to a public server: `deploy/setup.sh` installs and updates everything on one
-  Ubuntu machine, with HTTPS through Caddy. The guide in `deploy/README.md` uses AWS.
+  Ubuntu machine, with HTTPS through Caddy. The guide in `deploy/README.md` uses AWS,
+  where `deploy/aws.sh` creates, stops and starts the server.
 - A README for the front page with the architecture, all results and the design decisions, a
   script for the demo video in `docs/demo-script.md`, and a README for the gateway.
 - **The agent service no longer reads `X-User-Id`.** With `AUTH_SECRET` set it needs a

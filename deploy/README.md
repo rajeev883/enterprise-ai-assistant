@@ -10,21 +10,20 @@ On any other host, start at [step 2](#2-give-it-a-name).
 
 A new account gets $100 of credit, up to $100 more for trying five services, and six months
 to use it. With the **Free** plan nothing is charged: when the credit is gone, the site
-stops. This server costs about $80 a month in Mumbai, so the credit lasts 5 to 10 weeks.
+stops. This server costs about $80 a month in Mumbai, so $100 lasts about 5 weeks.
 [AWS's terms](https://aws.amazon.com/free/faqs/), checked in December 2026.
 
-In the AWS console, open **EC2** and choose **Launch instance**:
+In the AWS console, open **CloudShell** (bottom left) and paste:
 
-| Setting | Value |
-|---|---|
-| Image | Ubuntu Server 24.04 LTS, 64-bit (x86) |
-| Instance type | `m7i-flex.large` |
-| Key pair | Create one and keep the `.pem` file. Step 5 uses it |
-| Network settings | Tick SSH, HTTPS and HTTP |
-| Storage | 30 GB, gp3 |
+```
+git clone https://github.com/rajeev883/enterprise-ai-assistant.git
+cd enterprise-ai-assistant
+./deploy/aws.sh create
+```
 
-Then, under **Elastic IPs**, allocate an address and associate it with the instance.
-Otherwise the address changes each time the server is stopped.
+This makes a server with a fixed address and opens it for SSH and the web only. It ends by
+showing the address. If CloudShell says "Unable to create the environment", AWS may still be
+checking the new account.
 
 ## 2. Give it a name
 
@@ -35,13 +34,14 @@ ip** to the server's address. DuckDNS fills in your own computer's address at fi
 ## 3. The login
 
 Create the Google client as in [the UI's guide](../ui/README.md#turn-on-the-login), with the
-redirect address `https://your-name.duckdns.org/oauth2callback`. Under **Audience**, choose
-**Publish app**, so that people other than you can sign in.
+redirect address `https://your-name.duckdns.org/oauth2callback`. Under **Audience**, add
+everyone who may sign in, yourself included, as a **test user**. There can be 100. Google
+offers **Publish app** only once its **Branding** page is complete.
 
 ## 4. Install
 
-On AWS, select the instance and choose **Connect**, then **EC2 Instance Connect**. In the
-terminal that opens:
+On AWS, connect from CloudShell with `./deploy/aws.sh connect`. Then, on the server, run
+`tmux` first, which keeps the install going if the connection breaks, and then:
 
 ```
 git clone https://github.com/rajeev883/enterprise-ai-assistant.git
@@ -52,7 +52,8 @@ sudo ./deploy/setup.sh
 It asks for the name, your Google address, the Google client, and the keys of the AI
 providers. It makes all other secrets itself, builds and starts the containers, creates a
 team with a key, loads the example documents, and checks that the site answers. That takes
-about half an hour. If something is missing, it says what. Run it again to carry on.
+about half an hour. If something is missing, it says what. Run it again to carry on. After
+a lost connection, connect again and run `tmux attach`.
 
 At the end it shows the key for the Admin page.
 
@@ -67,22 +68,25 @@ At the end it shows the key for the Admin page.
 | Read the logs | `sudo docker compose logs --tail 50` |
 | Back up the database | `sudo docker compose exec -T postgres pg_dump -U assistant assistant > backup.sql` |
 
-To save credit, stop the instance in the AWS console while nobody needs the site. After a
-start, everything comes back by itself within a few minutes.
+To save credit, run `./deploy/aws.sh stop` in CloudShell while nobody needs the site. After
+`./deploy/aws.sh start`, everything comes back by itself within a few minutes. A stopped
+server still costs about $0.20 a day for its disk and address.
 
 Grafana and the traces have no login, so they aren't public. To see them, run this on your own
 computer, then open <http://localhost:3000> and <http://localhost:16686>. Your local
-containers must be stopped, because they use the same ports.
+containers must be stopped, because they use the same ports. On AWS, first download the key
+from CloudShell: **Actions**, **Download file**, `assistant-key.pem`.
 
 ```
-ssh -i your-key.pem -L 3000:localhost:3000 -L 16686:localhost:16686 ubuntu@your-name.duckdns.org
+ssh -i assistant-key.pem -L 3000:localhost:3000 -L 16686:localhost:16686 ubuntu@your-name.duckdns.org
 ```
 
 ## Files
 
 | Path | Contents |
 |---|---|
-| `setup.sh` | Installs and updates |
+| `aws.sh` | Creates, stops and starts the server on AWS |
+| `setup.sh` | Installs and updates, on the server |
 | `Caddyfile` | HTTPS, and what the internet may reach |
 | `../docker-compose.prod.yml` | What differs from your own computer |
 
