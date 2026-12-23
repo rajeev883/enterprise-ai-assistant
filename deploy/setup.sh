@@ -86,6 +86,8 @@ fill_in_env() {
     stop "The assistant needs the key of at least one AI provider." "Run this script again."
   fi
   ask_optional ALLOWED_EMAILS "Who else may sign in: addresses with commas between, or * for anyone"
+  ask_optional GUEST_QUESTIONS "Questions a day for each guest without an account, such as 5"
+  ask_optional CONTACT_EMAIL "Email address to show publicly on the privacy page"
   make_up AUTH_SECRET
   make_up ADMIN_API_KEY
   make_up GRAFANA_ADMIN_PASSWORD

@@ -51,12 +51,12 @@ def passage_count() -> int:
 
 
 def ask(question: str) -> Iterator[str | dict[str, Any]]:
-    """The draft in pieces, then the checked answer."""
+    """The draft in pieces, then the checked answer. Guests' questions stay away from free
+    AI plans that learn from them, or that may not serve every country."""
+    body = {"question": question, "private": login.is_guest()}
     with (
         tracing.action("question") as headers,
-        _request(
-            DOCUMENTS, "POST", "/ask/stream", json={"question": question}, headers=headers
-        ) as response,
+        _request(DOCUMENTS, "POST", "/ask/stream", json=body, headers=headers) as response,
     ):
         for line in response.iter_lines():
             event = json.loads(line)

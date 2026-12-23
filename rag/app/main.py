@@ -60,6 +60,9 @@ class Question(BaseModel):
     question: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=3, max_length=2000)
     ]
+    private: bool = Field(
+        default=False, description="Use only AI providers that don't train on what they get"
+    )
 
 
 class SourceOut(BaseModel):
@@ -231,7 +234,12 @@ async def ask(body: Question, request: Request) -> AnswerOut:
     state = request.app.state
     with _measured():
         passages = await _search(state, body.question)
-        return AnswerOut.of(await state.answerer.answer(body.question, passages))
+        return AnswerOut.of(await _answerer(state, body).answer(body.question, passages))
+
+
+def _answerer(state: Any, body: Question) -> Answerer:
+    chosen: Answerer = state.private_answerer if body.private else state.answerer
+    return chosen
 
 
 async def _search(state: Any, question: str) -> list[Passage]:
@@ -265,17 +273,18 @@ async def ask_stream(body: Question, request: Request) -> StreamingResponse:
     `{"answer": {...}}`, as `/ask` returns it, or `{"error": {...}}`.
     """
     return StreamingResponse(
-        _answer_lines(request.app.state, body.question),
+        _answer_lines(request.app.state, body),
         media_type="application/x-ndjson",
         headers={"cache-control": "no-cache", "x-accel-buffering": "no"},
     )
 
 
-async def _answer_lines(state: Any, question: str) -> AsyncIterator[str]:
+async def _answer_lines(state: Any, body: Question) -> AsyncIterator[str]:
     try:
         with _measured():
-            passages = await _search(state, question)
-            async for part in state.answerer.answer_live(question, passages, state.stream):
+            passages = await _search(state, body.question)
+            answerer = _answerer(state, body)
+            async for part in answerer.answer_live(body.question, passages, state.stream):
                 if isinstance(part, Answer):
                     yield _line({"answer": AnswerOut.of(part).model_dump()})
                 else:
