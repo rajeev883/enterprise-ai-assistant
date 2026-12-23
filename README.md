@@ -27,7 +27,7 @@ flowchart TB
     agents -. "asks for approval" .-> person
     rag --> gateway["LLM gateway<br/>budgets, rate limits, failover, cost log"]
     agents --> gateway
-    gateway --> hosted["OpenAI, Anthropic,<br/>Gemini, Groq"]
+    gateway --> hosted["OpenAI, Anthropic,<br/>Gemini, Groq and more"]
     gateway --> local["Ollama<br/>(local models)"]
 ```
 
@@ -138,8 +138,8 @@ More reasons and trade-offs: [gateway](docs/gateway-design.md), [document search
 - **Everyone sees all documents.** A real company needs permissions for each document.
 - **Each question stands alone.** The chat doesn't use earlier questions.
 - **The evals are small.** One question is worth 2.4 points, and Claude wrote the questions.
-- **OpenAI and Anthropic are untested for real.** Their adapters pass tests against fake
-  servers. Gemini, Groq and Ollama have answered real requests.
+- **Not every provider is tested for real.** OpenAI, Anthropic, Cloudflare, OpenRouter,
+  NVIDIA, Cerebras and Mistral pass tests against fake servers. Gemini, Groq and Ollama have answered real requests.
 
 What comes next: rewriting vague questions before the search, the likely fix for most of
 the passages it misses, then document permissions.
@@ -168,9 +168,8 @@ cp .env.example .env
 
 Open `.env` and set:
 
-- at least one of `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` or
-  `GROQ_API_KEY`. Gemini and Groq have free tiers, and with both set each backs up
-  the other.
+- the key of at least one model provider. Gemini, Groq, Cloudflare and OpenRouter have
+  free tiers, and each one you set backs up the others. `.env` says where to get them.
 - `ADMIN_API_KEY`, to a long random value you make up
 
 Then start Postgres, Redis and the gateway:

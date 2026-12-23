@@ -1,6 +1,8 @@
 """OpenAI Chat Completions, and any API that copies it (Gemini and Groq, for example)."""
 
+import hashlib
 import json
+import re
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -27,6 +29,7 @@ from app.providers.base import (
 _FINISH_REASONS: dict[str, FinishReason] = {"length": "length", "content_filter": "content_filter"}
 # Google's documented stand-in for a signature on a call that Gemini didn't make.
 _NO_SIGNATURE = {"google": {"thought_signature": "skip_thought_signature_validator"}}
+_SHORT_ID = re.compile(r"[A-Za-z0-9]{9}")
 
 
 class OpenAIProvider(Provider):
@@ -38,10 +41,18 @@ class OpenAIProvider(Provider):
         api_key: str | None = None,
         max_tokens_field: str = "max_completion_tokens",
         thought_signatures: bool = False,
+        default_max_tokens: int | None = None,
+        empty_text_with_tool_calls: bool = False,
+        short_tool_call_ids: bool = False,
+        stream_usage_option: bool = True,
     ) -> None:
         super().__init__(name, client, base_url, api_key)
         self._max_tokens_field = max_tokens_field
         self._thought_signatures = thought_signatures
+        self._default_max_tokens = default_max_tokens
+        self._no_text = "" if empty_text_with_tool_calls else None
+        self._short_tool_call_ids = short_tool_call_ids
+        self._stream_usage_option = stream_usage_option
 
     async def complete(self, model: str, request: CompletionRequest) -> CompletionResult:
         data = await self._post_json(
@@ -60,10 +71,9 @@ class OpenAIProvider(Provider):
             )
 
     async def stream(self, model: str, request: CompletionRequest) -> AsyncIterator[StreamEvent]:
-        body = self._body(model, request) | {
-            "stream": True,
-            "stream_options": {"include_usage": True},
-        }
+        body = self._body(model, request) | {"stream": True}
+        if self._stream_usage_option:
+            body["stream_options"] = {"include_usage": True}
         finish_reason: str | None = None
         usage = Usage()
         partial = _PartialToolCalls()
@@ -114,8 +124,9 @@ class OpenAIProvider(Provider):
             "model": model,
             "messages": [self._message(m) for m in request.messages],
         }
-        if request.max_tokens is not None:
-            body[self._max_tokens_field] = request.max_tokens
+        max_tokens = request.max_tokens or self._default_max_tokens
+        if max_tokens is not None:
+            body[self._max_tokens_field] = max_tokens
         if request.temperature is not None:
             body["temperature"] = request.temperature
         if request.top_p is not None:
@@ -131,7 +142,7 @@ class OpenAIProvider(Provider):
         if message.role == "tool":
             return {
                 "role": "tool",
-                "tool_call_id": message.tool_call_id,
+                "tool_call_id": self._call_id(message.tool_call_id or ""),
                 "content": message.content,
             }
         if not message.tool_calls:
@@ -139,14 +150,21 @@ class OpenAIProvider(Provider):
         calls: list[dict[str, Any]] = []
         for call in message.tool_calls:
             function = {"name": call.name, "arguments": call.arguments}
-            calls.append({"id": call.id, "type": "function", "function": function})
+            calls.append({"id": self._call_id(call.id), "type": "function", "function": function})
             if self._thought_signatures:
                 # Gemini refuses a turn whose first call has no signature, which is
                 # the case after a failover from another provider.
                 extra = call.extra_content or (_NO_SIGNATURE if len(calls) == 1 else None)
                 if extra:
                     calls[-1]["extra_content"] = extra
-        return {"role": "assistant", "content": message.content or None, "tool_calls": calls}
+        text = message.content or self._no_text
+        return {"role": "assistant", "content": text, "tool_calls": calls}
+
+    def _call_id(self, id_: str) -> str:
+        """The id as this provider accepts it. After a failover, another provider made it."""
+        if not self._short_tool_call_ids or _SHORT_ID.fullmatch(id_):
+            return id_
+        return hashlib.sha256(id_.encode()).hexdigest()[:9]
 
 
 class _PartialToolCalls:

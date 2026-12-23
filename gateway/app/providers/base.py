@@ -222,14 +222,18 @@ def function_schema(tool: Tool) -> dict[str, Any]:
 
 
 def _error_detail(response: httpx.Response) -> str:
-    """OpenAI and Anthropic send {"error": {"message": ...}}, Ollama {"error": "..."}."""
+    """OpenAI and Anthropic send {"error": {"message": ...}}, Ollama {"error": "..."},
+    Cloudflare {"errors": [{"message": ...}]}, Mistral {"message": ...}, NVIDIA {"detail": ...}.
+    """
     try:
         body = response.json()
         if isinstance(body, list):  # Gemini wraps the error in a list
             body = body[0]
-        error = body["error"]
+        if errors := body.get("errors"):
+            body = {"error": errors[0]}
+        error = body.get("error") or body.get("message") or body["detail"]
         return str(error["message"] if isinstance(error, dict) else error)
-    except (ValueError, KeyError, IndexError, TypeError):
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
         return "no details given"
 
 

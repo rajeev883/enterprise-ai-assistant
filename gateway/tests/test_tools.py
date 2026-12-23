@@ -265,3 +265,24 @@ async def test_a_tool_call_the_model_garbled_can_be_tried_again(client_for):
     client = client_for(lambda _: httpx.Response(400, json=body))
     with pytest.raises(ProviderUnavailable):
         await OpenAIProvider("groq", client, "http://upstream", "key").complete("m", REQUEST)
+
+
+async def test_ids_are_shortened_alike_in_a_call_and_its_result(client_for):
+    body = await _body("openai", client_for, REQUEST, short_tool_call_ids=True)
+    calls = [call["id"] for call in body["messages"][1]["tool_calls"]]
+    results = [m["tool_call_id"] for m in body["messages"] if m["role"] == "tool"]
+    assert calls == results
+    assert len(set(calls)) == 2
+    assert all(len(id_) == 9 and id_.isalnum() for id_ in calls)
+
+    own = CompletionRequest([Message("assistant", "", (ToolCall("D681PevKs", "t", "{}"),))])
+    body = await _body("openai", client_for, own, short_tool_call_ids=True)
+    assert body["messages"][0]["tool_calls"][0]["id"] == "D681PevKs"
+
+
+async def test_text_beside_tool_calls_can_be_empty_instead_of_null(client_for):
+    request = CompletionRequest([Message("assistant", "", (ToolCall("c1", "t", "{}"),))])
+    body = await _body("openai", client_for, request)
+    assert body["messages"][0]["content"] is None
+    body = await _body("openai", client_for, request, empty_text_with_tool_calls=True)
+    assert body["messages"][0]["content"] == ""
