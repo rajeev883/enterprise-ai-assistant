@@ -62,6 +62,10 @@
 
 ### Fixed
 
+- A provider that doesn't answer holds a question for 30 seconds, not 4 minutes. The
+  gateway moves to the next provider after a timeout instead of trying again, and
+  each provider in `models.yaml` can have its own `timeout_seconds`.
+- The gateway's overhead no longer includes the delays between retries.
 - A busy computer no longer makes Docker call a working service unhealthy and refuse
   to start the agents. Health checks get 15 seconds instead of 3 to 5, and document
   search gets 5 minutes to load its models.

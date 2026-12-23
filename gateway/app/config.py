@@ -24,6 +24,7 @@ class ProviderConfig(_Strict):
     api_key_env: str | None = None
     max_tokens_field: Literal["max_tokens", "max_completion_tokens"] = "max_completion_tokens"
     thought_signatures: bool = False
+    timeout_seconds: Annotated[float, Field(gt=0)] | None = None
 
     def resolve_base_url(self, env: Mapping[str, str]) -> str:
         override = env.get(self.base_url_env, "") if self.base_url_env else ""
