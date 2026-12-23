@@ -18,10 +18,14 @@ class FakeServices:
     def __init__(self) -> None:
         self.replies: dict[str, Any] = {"GET /approvals": [], "GET /health": {"passages": 5}}
         self.requests: list[tuple[str, Any]] = []
+        self.file_names: list[str] = []
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         call = f"{request.method} {request.url.path}"
-        body = json.loads(request.content) if request.content else None
+        is_pdf = request.headers.get("content-type") == "application/pdf"
+        body = json.loads(request.content or "null") if not is_pdf else request.content
+        if is_pdf:
+            self.file_names.append(request.headers["x-file-name"])
         self.requests.append((call, body))
         if call not in self.replies:
             raise httpx.ConnectError("refused")

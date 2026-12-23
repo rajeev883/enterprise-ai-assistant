@@ -55,7 +55,7 @@ def visit(monkeypatch, fake):
 @pytest.mark.parametrize("host", ["localhost:8501", "127.0.0.1:8501", "[::1]:8501"])
 def test_without_settings_it_works_on_this_computer(visit, host):
     _, pages = visit({}, host=host)
-    assert pages == ["Chat", "Tasks", "Memory", "Admin"]
+    assert pages == ["Chat", "Your PDF", "Tasks", "Memory", "Admin"]
 
 
 @pytest.mark.parametrize("host", ["assistant.example.com", "localhost.example.com", "", "["])
@@ -85,7 +85,7 @@ def test_a_visitor_sees_only_the_sign_in_button(visit, fake):
 @pytest.mark.parametrize("email", ["ann@other.org", "new@example.com", "ANN@other.org"])
 def test_a_user_gets_every_page_but_admin(visit, email):
     app, pages = visit(COMPLETE, email)
-    assert pages == ["Chat", "Tasks", "Memory"]
+    assert pages == ["Chat", "Your PDF", "Tasks", "Memory"]
     assert email.lower() in shown(app)
 
 
@@ -125,7 +125,7 @@ def person(monkeypatch, env, **user):
     monkeypatch.setattr(login, "_user", lambda: user)
 
 
-def test_only_the_agents_get_a_token_and_it_names_the_user(monkeypatch, fake):
+def test_a_token_names_the_user_and_the_one_service_it_is_for(monkeypatch, fake):
     seen = {}
     real = fake.handle
 
@@ -145,13 +145,15 @@ def test_only_the_agents_get_a_token_and_it_names_the_user(monkeypatch, fake):
     )
     services.approvals()
     services.passage_count()
+    fake.replies["GET /uploads"] = {}
+    services.uploads()
     assert seen["/health"] is None
     key = login.derive(SECRET, "user token")
-    claims = jwt.decode(
-        seen["/approvals"].removeprefix("Bearer "), key, algorithms=["HS256"], audience="agents"
-    )
-    assert claims["sub"] == "g-7"
-    assert claims["exp"] - claims["iat"] == 60
+    for path, audience in (("/approvals", "agents"), ("/uploads", "documents")):
+        token = seen[path].removeprefix("Bearer ")
+        claims = jwt.decode(token, key, algorithms=["HS256"], audience=audience)
+        assert claims["sub"] == "g-7"
+        assert claims["exp"] - claims["iat"] == 60
 
 
 def test_nothing_is_asked_for_somebody_who_is_not_signed_in(monkeypatch, fake):

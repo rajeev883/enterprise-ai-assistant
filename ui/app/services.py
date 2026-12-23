@@ -52,10 +52,14 @@ def passage_count() -> int:
 
 def ask(question: str) -> Iterator[str | dict[str, Any]]:
     """The draft in pieces, then the checked answer."""
+    return _answer("/ask/stream", question)
+
+
+def _answer(path: str, question: str, audience: str = "") -> Iterator[str | dict[str, Any]]:
     with (
         tracing.action("question") as headers,
         _request(
-            DOCUMENTS, "POST", "/ask/stream", json={"question": question}, headers=headers
+            DOCUMENTS, "POST", path, audience, json={"question": question}, headers=headers
         ) as response,
     ):
         for line in response.iter_lines():
@@ -68,6 +72,33 @@ def ask(question: str) -> Iterator[str | dict[str, Any]]:
                 return
             yield event["draft"]
         raise Problem("The answer was cut off", "Please ask again.")
+
+
+# --- one's own PDFs, in document search ---
+
+_OWN = "documents"  # these calls carry a token that says who is asking
+
+
+def uploads() -> dict[str, Any]:
+    """The person's PDFs, and what they may still do today."""
+    found: dict[str, Any] = _call(DOCUMENTS, "GET", "/uploads", _OWN)
+    return found
+
+
+def add_upload(name: str, content: bytes) -> dict[str, Any]:
+    headers = {"X-File-Name": quote(name, safe=""), "Content-Type": "application/pdf"}
+    added: dict[str, Any] = _call(
+        DOCUMENTS, "POST", "/uploads", _OWN, content=content, headers=headers
+    )
+    return added
+
+
+def delete_upload(upload_id: str) -> None:
+    _call(DOCUMENTS, "DELETE", f"/uploads/{quote(upload_id, safe='')}", _OWN)
+
+
+def ask_upload(upload_id: str, question: str) -> Iterator[str | dict[str, Any]]:
+    return _answer(f"/uploads/{quote(upload_id, safe='')}/ask/stream", question, _OWN)
 
 
 # --- agents ---
@@ -164,18 +195,22 @@ def is_up(url: str) -> bool:
 # --- shared ---
 
 
-def _call(service: Service, method: str, path: str, **kwargs: Any) -> Any:
-    with _request(service, method, path, **kwargs) as response:
+def _call(service: Service, method: str, path: str, audience: str = "", **kwargs: Any) -> Any:
+    with _request(service, method, path, audience, **kwargs) as response:
         response.read()
         return response.json() if response.content else None
 
 
 @contextmanager
-def _request(service: Service, method: str, path: str, **kwargs: Any) -> Iterator[httpx.Response]:
+def _request(
+    service: Service, method: str, path: str, audience: str = "", **kwargs: Any
+) -> Iterator[httpx.Response]:
+    """With an audience, the call says who is asking. The agents always need to know."""
     headers = tracing.UNTRACED | kwargs.pop("headers", {})
-    if service is AGENTS:
+    audience = audience or ("agents" if service is AGENTS else "")
+    if audience:
         try:
-            headers |= login.headers()
+            headers |= login.headers(audience)
         except login.NotSignedIn as exc:
             raise Problem("You are signed out", "Reload the page to sign in again.") from exc
     try:
@@ -226,7 +261,7 @@ def explain(detail: str, status: int | None = None, retry_after: str | None = No
         )
     if "auth_secret" in text:
         return Problem(
-            "The agent service doesn't accept this login",
+            "The services don't accept this login",
             "AUTH_SECRET in the .env file must be the same for all services. Start them again.",
             detail=detail,
             status=status,
@@ -240,6 +275,8 @@ def explain(detail: str, status: int | None = None, retry_after: str | None = No
             status=status,
             for_admin=True,
         )
+    if "daily limit for pdfs" in text:
+        return Problem(detail, status=status)
     if status == 429 or "http 429" in text or "rate limit" in text:
         return Problem(
             "The AI model's limit is reached for now",

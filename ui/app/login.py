@@ -125,7 +125,7 @@ def is_admin() -> bool:
     return not settings.on or (_signed_in() and settings.is_admin(_email(_user())))
 
 
-# --- what the agent service sees ---
+# --- what the other services see ---
 
 
 def derive(secret: str, purpose: str) -> str:
@@ -133,17 +133,17 @@ def derive(secret: str, purpose: str) -> str:
     return hmac.new(secret.encode(), purpose.encode(), hashlib.sha256).hexdigest()
 
 
-def token(user: str) -> str:
-    """Tells the agent service who is asking, for a minute. It can't be made up without
-    the secret that both services share."""
+def token(user: str, audience: str = "agents") -> str:
+    """Tells one service who is asking, for a minute. It can't be made up without
+    the secret that the services share."""
     now = int(time.time())
-    claims = {"sub": user, "aud": "agents", "iat": now, "exp": now + _TOKEN_SECONDS}
+    claims = {"sub": user, "aud": audience, "iat": now, "exp": now + _TOKEN_SECONDS}
     return jwt.encode(claims, derive(settings.secret, "user token"), algorithm="HS256")
 
 
-def headers() -> dict[str, str]:
+def headers(audience: str = "agents") -> dict[str, str]:
     user = user_id()
-    return {"Authorization": f"Bearer {token(user)}"} if settings.secret else {}
+    return {"Authorization": f"Bearer {token(user, audience)}"} if settings.secret else {}
 
 
 # --- the door ---

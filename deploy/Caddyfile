@@ -4,7 +4,13 @@
 	@private path /_stcore/metrics*
 	respond @private 404
 
-	request_body {
+	# Only the PDF upload needs more. 6 MB leaves room for the form around a file of 5 MB.
+	@upload path /_stcore/upload_file/*
+	request_body @upload {
+		max_size 6MB
+	}
+	@other not path /_stcore/upload_file/*
+	request_body @other {
 		max_size 1MB
 	}
 	header {

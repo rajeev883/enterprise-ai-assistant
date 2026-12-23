@@ -29,6 +29,37 @@ def test_from_question_to_sent_email(open_page):
     assert services.memory()["preferences"] == {"reply_length": "short"}
 
 
+# Its table of contents is missing, which PDF readers can do without.
+PDF = b"""%PDF-1.4
+1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
+3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R
+/Resources << /Font << /F1 4 0 R >> >> >> endobj
+4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj
+5 0 obj << /Length 73 >> stream
+BT /F1 12 Tf 72 720 Td (My hotel in Oslo costs 300 dollars a night.) Tj ET
+endstream endobj
+trailer << /Size 6 /Root 1 0 R >>
+startxref
+0
+%%EOF
+"""
+
+
+def test_an_own_pdf_is_searched_and_deleted(open_page):
+    passages = services.passage_count()
+    app = open_page("uploads")
+    app.file_uploader[0].set_value(("My trip.pdf", PDF, "application/pdf")).run()
+    assert not app.exception
+    assert "My trip.pdf" in shown(app), shown(app)
+    app.chat_input[0].set_value("What does my hotel cost?").run()
+    text = shown(app)
+    assert "[1] My trip" in text and "My hotel in Oslo" in text, text
+    assert services.passage_count() == passages  # the shared documents stay as they were
+    press(app, "Delete")
+    assert services.uploads()["files"] == []
+
+
 def until(app, text, seconds=90):
     """A browser polls by itself. A test has to run the page again."""
     deadline = time.monotonic() + seconds

@@ -165,5 +165,6 @@ say "Building and starting (10 to 20 minutes the first time)"
 docker compose up -d --build --wait gateway
 make_team
 docker compose up -d --build --wait
+docker compose restart caddy  # it reads a changed Caddyfile only when it starts
 load_documents
 check_site

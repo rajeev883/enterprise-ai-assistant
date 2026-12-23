@@ -1,5 +1,7 @@
 [server]
 headless = true
+# In MB. deploy/Caddyfile and the limits in rag/app/uploads.py go with it.
+maxUploadSize = 5
 
 [browser]
 gatherUsageStats = false

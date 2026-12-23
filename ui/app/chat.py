@@ -1,5 +1,6 @@
 """The chat page: questions to the documents, and tasks for the agents."""
 
+from collections.abc import Iterator
 from typing import Any
 
 import streamlit as st
@@ -56,7 +57,7 @@ def page() -> None:
     _waiting_elsewhere(messages)
 
     for position, message in enumerate(messages):
-        with _bubble(message["role"]):
+        with bubble(message["role"]):
             again = _show(message)
         if again and position == len(messages) - 1:
             if st.button("Try again", icon=":material/refresh:"):
@@ -72,7 +73,7 @@ def page() -> None:
         st.rerun()
 
 
-def _bubble(role: str) -> DeltaGenerator:
+def bubble(role: str) -> DeltaGenerator:
     icon = ":material/person:" if role == "user" else ":material/smart_toy:"
     return st.chat_message(role, avatar=icon)
 
@@ -122,13 +123,13 @@ def _show(message: Message) -> bool:
     if "run" in message:
         show_run(message["run"])
     elif "answer" in message:
-        _show_checked(message["answer"])
+        show_checked(message["answer"])
     else:
         st.markdown(plain(message["text"]))
     return False
 
 
-def _show_checked(answer: dict[str, Any]) -> None:
+def show_checked(answer: dict[str, Any]) -> None:
     show_answer(answer["answer"], answer["citations"])
     if answer["confidence"] == "low":
         st.caption(
@@ -142,21 +143,23 @@ def _show_checked(answer: dict[str, Any]) -> None:
 
 
 def _reply(question: Message) -> Message:
-    with _bubble("assistant"):
+    with bubble("assistant"):
         try:
             if question["mode"] == DO:
                 return {"role": "assistant", "run": services.start_run(question["text"])}
-            return {"role": "assistant", "answer": _stream(question["text"])}
+            return {"role": "assistant", "answer": stream(services.ask(question["text"]))}
         except Problem as problem:
             return {"role": "assistant", "problem": problem}
 
 
-def _stream(question: str) -> dict[str, Any]:
+def stream(
+    parts: Iterator[str | dict[str, Any]], searching: str = "Searching the documents"
+) -> dict[str, Any]:
     """Show the draft as it is written. The checked answer then takes its place."""
     place = st.empty()
-    place.markdown(":material/search: Searching the documents")
+    place.markdown(f":material/search: {searching}")
     draft = ""
-    for part in services.ask(question):
+    for part in parts:
         if isinstance(part, dict):
             return part
         draft += part
