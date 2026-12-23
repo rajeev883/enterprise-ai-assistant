@@ -263,6 +263,57 @@ async def test_groq_request(redis):
     assert (body["model"], body["reasoning_effort"]) == ("openai/gpt-oss-20b", "low")
 
 
+@pytest.mark.parametrize(
+    ("env", "url", "expected"),
+    [
+        (
+            {"CLOUDFLARE_API_TOKEN": "k", "CLOUDFLARE_ACCOUNT_ID": "abc"},
+            "https://api.cloudflare.com/client/v4/accounts/abc/ai/v1/chat/completions",
+            {"model": "@cf/openai/gpt-oss-120b", "max_tokens": 4000},
+        ),
+        (
+            {"OPENROUTER_API_KEY": "k"},
+            "https://openrouter.ai/api/v1/chat/completions",
+            {"model": "google/gemma-4-31b-it:free"},
+        ),
+        (
+            {"NVIDIA_API_KEY": "k"},
+            "https://integrate.api.nvidia.com/v1/chat/completions",
+            {
+                "model": "nvidia/nemotron-3-ultra-550b-a55b",
+                "chat_template_kwargs": {"enable_thinking": False},
+            },
+        ),
+        (
+            {"CEREBRAS_API_KEY": "k"},
+            "https://api.cerebras.ai/v1/chat/completions",
+            {"model": "gpt-oss-120b"},
+        ),
+        (
+            {"MISTRAL_API_KEY": "k"},
+            "https://api.mistral.ai/v1/chat/completions",
+            {"model": "mistral-small-2603", "reasoning_effort": "none"},
+        ),
+    ],
+)
+async def test_requests_to_the_other_compatible_providers(redis, env, url, expected):
+    seen = []
+
+    def answer(request):
+        seen.append(request)
+        return httpx.Response(200, json=OK)
+
+    config = load_config()
+    client = httpx.AsyncClient(transport=httpx.MockTransport(answer))
+    router = Router(config, client, env, CircuitBreaker(redis, config.routing))
+    await router.complete("smart", REQUEST)
+    assert str(seen[0].url) == url
+    assert seen[0].headers["authorization"] == "Bearer k"
+    body = json.loads(seen[0].content)
+    del body["messages"], body["temperature"]
+    assert body == expected
+
+
 async def test_unknown_alias(redis):
     with pytest.raises(UnknownAlias):
         shipped(redis, {}).chain("gpt-4")

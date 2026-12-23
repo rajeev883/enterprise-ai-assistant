@@ -59,6 +59,9 @@
 - The gateway, document search and the agents write their logs as JSON, with the id of
   the trace that a line belongs to.
 - `GET /memory` returns each note with its id, so that it can be deleted.
+- Five more providers through the OpenAI adapter: Cloudflare Workers AI and OpenRouter,
+  which have free tiers, NVIDIA, which is free for testing only, and Cerebras and
+  Mistral, which need a payment method. Each is off until its key is set.
 
 ### Fixed
 

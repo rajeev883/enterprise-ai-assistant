@@ -23,3 +23,14 @@ def test_a_model_without_a_price_is_refused():
     }
     with pytest.raises(ValidationError, match="no price for p model 'm'"):
         GatewayConfig.model_validate(config)
+
+
+def test_a_base_url_can_need_an_env_var():
+    cloudflare = load_config().providers["cloudflare"]
+    env = {"CLOUDFLARE_API_TOKEN": "k"}
+    assert not cloudflare.is_configured(env)
+    env["CLOUDFLARE_ACCOUNT_ID"] = " abc123 "
+    assert cloudflare.is_configured(env)
+    assert cloudflare.resolve_base_url(env) == (
+        "https://api.cloudflare.com/client/v4/accounts/abc123/ai/v1"
+    )

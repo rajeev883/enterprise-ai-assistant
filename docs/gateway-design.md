@@ -52,6 +52,18 @@ adapters hide that, so a caller always sees OpenAI's shape.
 - **A garbled tool call is retried.** Groq reports one as a 400, although the
   request was fine. The gateway treats it as a provider failure.
 
+## One adapter, seven compatible providers
+
+Gemini, Groq, Cloudflare, OpenRouter, NVIDIA, Cerebras and Mistral all copy OpenAI's API,
+each with small differences. Those are settings in `models.yaml`, not subclasses:
+Cloudflare stops at 256 tokens unless told otherwise and refuses `null` as a message's
+text, and Mistral wants tool call ids of 9 characters, also for calls that another
+provider made before a failover. A new compatible provider is then usually only a few
+lines of YAML.
+
+Free tiers differ in what they allow. NVIDIA's trial terms rule out production use, so
+the server's setup script doesn't ask for that key.
+
 ## The first token is awaited before the 200
 
 An HTTP status can't change once it is sent. The gateway waits for the first

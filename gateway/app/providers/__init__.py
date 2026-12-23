@@ -25,7 +25,16 @@ def _adapter(
     match config.type:
         case "openai":
             return OpenAIProvider(
-                name, client, base_url, api_key, config.max_tokens_field, config.thought_signatures
+                name,
+                client,
+                base_url,
+                api_key,
+                max_tokens_field=config.max_tokens_field,
+                thought_signatures=config.thought_signatures,
+                default_max_tokens=config.default_max_tokens,
+                empty_text_with_tool_calls=config.empty_text_with_tool_calls,
+                short_tool_call_ids=config.short_tool_call_ids,
+                stream_usage_option=config.stream_usage_option,
             )
         case "anthropic":
             return AnthropicProvider(name, client, base_url, api_key)
