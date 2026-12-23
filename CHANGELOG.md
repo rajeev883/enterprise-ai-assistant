@@ -65,6 +65,8 @@
 
 ### Fixed
 
+- OpenRouter answered with 429 whenever its free Gemma was busy. It now starts with
+  Intellect-4 and tries two other free models within the same request.
 - A provider that doesn't answer holds a question for 30 seconds, not 4 minutes. The
   gateway moves to the next provider after a timeout instead of trying again, and
   each provider in `models.yaml` can have its own `timeout_seconds`. After 75 seconds

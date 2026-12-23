@@ -133,9 +133,13 @@ aliases:
     - provider: mistral
       model: mistral-small-2603
       extra_body: {reasoning_effort: none}
-    # Google's Gemma. OpenRouter's free Nemotron models fall under NVIDIA's trial terms.
+    # Free models are often busy, so OpenRouter tries the ones under "models" next, within
+    # the same request. Its free Nemotron models fall under NVIDIA's trial terms.
     - provider: openrouter
-      model: google/gemma-4-31b-it:free
+      model: prime-intellect/intellect-4:free
+      extra_body: &openrouter_free
+        models: [recursive/flint-v1.1:free, google/gemma-4-31b-it:free]
+        reasoning: {effort: low}
     - provider: nvidia
       model: nvidia/nemotron-3-ultra-550b-a55b
       extra_body: {chat_template_kwargs: {enable_thinking: false}}
@@ -163,7 +167,8 @@ aliases:
       model: mistral-small-2603
       extra_body: {reasoning_effort: none}
     - provider: openrouter
-      model: google/gemma-4-31b-it:free
+      model: prime-intellect/intellect-4:free
+      extra_body: *openrouter_free
     - provider: nvidia
       model: nvidia/nemotron-3.5-lightning-30b-a3b
       extra_body: {chat_template_kwargs: {enable_thinking: false}}
@@ -195,7 +200,7 @@ prices_per_1m_usd:
     "@cf/openai/gpt-oss-120b": {input: 0.35, output: 0.75}
     "@cf/openai/gpt-oss-20b": {input: 0.20, output: 0.30}
   openrouter:
-    google/gemma-4-31b-it:free: {input: 0, output: 0}
+    prime-intellect/intellect-4:free: {input: 0, output: 0}
   nvidia:  # no price list: its hosted models are for testing only
     nvidia/nemotron-3-ultra-550b-a55b: {input: 0, output: 0}
     nvidia/nemotron-3.5-lightning-30b-a3b: {input: 0, output: 0}

@@ -274,7 +274,11 @@ async def test_groq_request(redis):
         (
             {"OPENROUTER_API_KEY": "k"},
             "https://openrouter.ai/api/v1/chat/completions",
-            {"model": "google/gemma-4-31b-it:free"},
+            {
+                "model": "prime-intellect/intellect-4:free",
+                "models": ["recursive/flint-v1.1:free", "google/gemma-4-31b-it:free"],
+                "reasoning": {"effort": "low"},
+            },
         ),
         (
             {"NVIDIA_API_KEY": "k"},
