@@ -157,6 +157,9 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
             app.state.answerer = Answerer(
                 gateway.complete, config.answer_model, config.verify_model
             )
+            app.state.private_answerer = Answerer(
+                gateway.complete, config.private_answer_model, config.private_verify_model
+            )
             app.state.stream = gateway.stream
             app.state.ingestor = Ingestor(
                 pool,

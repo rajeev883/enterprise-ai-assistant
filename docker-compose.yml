@@ -75,6 +75,8 @@ services:
       GATEWAY_API_KEY: ${GATEWAY_API_KEY:-}
       ANSWER_MODEL: ${ANSWER_MODEL:-smart}
       VERIFY_MODEL: ${VERIFY_MODEL:-cheap}
+      PRIVATE_ANSWER_MODEL: ${PRIVATE_ANSWER_MODEL:-private-smart}
+      PRIVATE_VERIFY_MODEL: ${PRIVATE_VERIFY_MODEL:-private-cheap}
       RERANKER_MODEL: ${RERANKER_MODEL:-}
       CHROMA_HOST: chroma
       INDEX_DIR: /srv/data

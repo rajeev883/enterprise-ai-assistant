@@ -180,6 +180,8 @@ jobs:
             echo "OLLAMA_BASE_URL=http://host.docker.internal:11500"
             echo "ANSWER_MODEL=local"
             echo "VERIFY_MODEL=local"
+            echo "PRIVATE_ANSWER_MODEL=local"
+            echo "PRIVATE_VERIFY_MODEL=local"
             echo "AGENT_MODEL=local"
             echo "AUTH_SECRET=$AUTH_SECRET"
           } >> ../.env
