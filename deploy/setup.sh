@@ -146,7 +146,8 @@ check_site() {
   for _ in {1..24}; do
     if curl -fsS --max-time 5 "https://$site/_stcore/health" > /dev/null 2>&1; then
       say "Ready: https://$site"
-      echo "The Admin page asks for this key: $(value ADMIN_API_KEY)"
+      # The key itself isn't shown, because people send this output to others for help.
+      echo "The Admin page asks for a key. To see it: sudo grep ADMIN_API_KEY .env"
       return
     fi
     sleep 5

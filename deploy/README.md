@@ -55,7 +55,7 @@ team with a key, loads the example documents, and checks that the site answers. 
 about half an hour. If something is missing, it says what. Run it again to carry on. After
 a lost connection, connect again and run `tmux attach`.
 
-At the end it shows the key for the Admin page.
+At the end it shows how to see the key for the Admin page.
 
 ## 5. Look after it
 
@@ -63,7 +63,8 @@ At the end it shows the key for the Admin page.
 |---|---|
 | Update to the latest version | `git pull && sudo ./deploy/setup.sh` |
 | Change a setting, such as `ALLOWED_EMAILS` | `sudo nano .env`, then `sudo ./deploy/setup.sh` |
-| See the Admin key again | `sudo grep ADMIN_API_KEY .env` |
+| See the Admin key | `sudo grep ADMIN_API_KEY .env` |
+| Replace the Admin key | `sudo sed -i '/^ADMIN_API_KEY=/d' .env`, then `sudo ./deploy/setup.sh` |
 | See what runs | `sudo docker compose ps` |
 | Read the logs | `sudo docker compose logs --tail 50` |
 | Back up the database | `sudo docker compose exec -T postgres pg_dump -U assistant assistant > backup.sql` |

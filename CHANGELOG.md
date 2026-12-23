@@ -62,6 +62,8 @@
 - Five more providers through the OpenAI adapter: Cloudflare Workers AI and OpenRouter,
   which have free tiers, NVIDIA, which is free for testing only, and Cerebras and
   Mistral, which need a payment method. Each is off until its key is set.
+- `deploy/setup.sh` no longer prints the Admin key at the end of each run, but says how to see
+  it. Its output is easily passed on when asking for help.
 
 ### Fixed
 
