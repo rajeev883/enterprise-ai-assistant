@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from app import telemetry
 from app.audit import Recorder, Step, StepType
 from app.config import Limits
 from app.gateway import ChatMessage, Model, Reply, ToolCall
@@ -45,7 +46,9 @@ class Run:
     ) -> Reply:
         if self.tokens >= self.limits.tokens:
             raise LimitReached(f"The run used its {self.limits.tokens} tokens")
-        reply = await self.model.chat(messages, [tool.schema() for tool in tools])
+        with telemetry.step(agent, "model", "ask the model"):
+            reply = await self.model.chat(messages, [tool.schema() for tool in tools])
+        telemetry.model_replied(agent, reply)
         self.tokens += reply.tokens
         payload = {
             "messages": list(messages),
@@ -71,7 +74,8 @@ class Run:
             if tool.risk == "high":
                 result = {"needs_approval": tool.propose(parsed, self)}
             else:
-                result = await tool.call(parsed, self)
+                with telemetry.step(agent, "tool", tool.name):
+                    result = await tool.call(parsed, self)
         except ToolError as exc:
             result = error_result(exc)
         payload = {
@@ -86,7 +90,8 @@ class Run:
     async def perform(self, tool: Tool[Any], action: dict[str, Any]) -> dict[str, Any]:
         """Run a high-risk action that a person has approved."""
         try:
-            result = await tool.call(tool.validate_action(action), self)
+            with telemetry.step("actor", "tool", tool.name):
+                result = await tool.call(tool.validate_action(action), self)
         except ToolError as exc:
             result = error_result(exc)
         payload = {"tool": tool.name, "action": action, "result": result, "approved": True}

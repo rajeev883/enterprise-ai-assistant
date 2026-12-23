@@ -125,6 +125,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check that the copies of tracing.py match
+        run: for service in rag agents; do cmp gateway/app/tracing.py $service/app/tracing.py; done
       - run: sed "s/^ADMIN_API_KEY=$/ADMIN_API_KEY=ci-only/" .env.example > .env
       - run: docker compose --profile agents --profile observability up -d --build --wait
       - run: curl --fail --silent http://localhost:8000/health
@@ -133,11 +135,13 @@ jobs:
           curl --fail --silent http://localhost:8000/admin/teams
           -H "X-Admin-Key: ci-only" -H "Content-Type: application/json"
           -d '{"name": "ci", "monthly_budget_usd": 1}'
-      - name: Check that Grafana loaded the dashboard
-        run: >-
-          curl --fail --silent --show-error --output /dev/null
-          --retry 20 --retry-delay 2 --retry-all-errors
-          http://localhost:3000/api/dashboards/uid/llm-gateway
+      - name: Check that Grafana loaded the dashboards
+        run: |
+          for board in llm-gateway document-search agent-runs cost; do
+            curl --fail --silent --show-error --output /dev/null \
+              --retry 20 --retry-delay 2 --retry-all-errors \
+              http://localhost:3000/api/dashboards/uid/$board
+          done
       - name: Add a document to the RAG service and search it
         run: |
           printf '# Expenses\n\n## Hotels\n\nHotels cost at most 200 dollars a night.\n' > expenses.md
@@ -179,5 +183,14 @@ jobs:
           docker compose --profile agents up -d --wait
           curl --fail --silent http://localhost:8501/_stcore/health
           E2E=1 pytest tests/test_e2e.py
+      - name: Check that the run was traced through all services, and measured
+        run: |
+          curl --fail --silent http://localhost:8002/runs -H "Content-Type: application/json" -d '{"message": "What is the hotel limit?"}'
+          sleep 20  # the run, the next batch of spans and the next scrape
+          python observability/check.py
+          # A restarted worker has to come back.
+          docker compose --profile agents restart agents-worker
+          sleep 10
+          docker compose --profile agents exec -T agents-worker true
       - if: failure()
         run: docker compose logs --tail 60 gateway rag agents agents-worker ui

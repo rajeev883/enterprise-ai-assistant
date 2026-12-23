@@ -13,10 +13,11 @@ from uuid import UUID
 import psycopg
 import psycopg_pool
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, StringConstraints
 
-from app import approvals
+from app import approvals, tracing
 from app.config import Settings
 from app.memory import Note, Notes
 from app.services import actions, open_notes, open_store
@@ -110,16 +111,19 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        logging.basicConfig(level=config.log_level)
+        tracing.start_logs(config.log_level)
+        tracing.start("agents", os.environ)
         async with open_store(config) as (_, store):
             app.state.store = store
             app.state.enqueue = enqueue
             app.state.actions = {tool.name: tool for tool in actions(store, config)}
             app.state.open_notes = lambda: notes or open_notes(config)
             yield
+        tracing.stop()
 
     app = FastAPI(title="Agent service", lifespan=lifespan)
     app.add_api_route("/health", health, methods=["GET"])
+    app.add_api_route("/metrics", metrics, methods=["GET"], include_in_schema=False)
     app.add_api_route("/runs", start_run, methods=["POST"], status_code=202)
     app.add_api_route("/runs", recent_runs, methods=["GET"])
     app.add_api_route("/runs/{run_id}", get_run, methods=["GET"])
@@ -132,6 +136,7 @@ def create_app(
     app.add_api_route("/memory/notes/{note_id}", forget_note, methods=["DELETE"], status_code=204)
     for error in (psycopg.OperationalError, psycopg_pool.PoolTimeout):
         app.add_exception_handler(error, _on_database_down)
+    tracing.trace_requests(app)
     return app
 
 
@@ -139,9 +144,14 @@ async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+async def metrics() -> Response:
+    """How long people take to decide. The worker serves the metrics of the runs."""
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
 async def start_run(body: NewRun, request: Request, user: User) -> RunStarted:
     state = request.app.state
-    run_id = await state.store.create_run(user, body.message)
+    run_id = await state.store.create_run(user, body.message, tracing.headers().get("traceparent"))
     await _queue(request, run_id)
     return RunStarted(id=run_id, status="queued")
 

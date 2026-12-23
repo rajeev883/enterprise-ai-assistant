@@ -244,3 +244,12 @@ def test_a_new_team_gets_a_key_that_stays_until_it_is_saved(fake, open_page):
     assert fake.sent("POST /admin/teams") == [{"name": "sales", "monthly_budget_usd": "5.00"}]
     press(app, "I have saved it")
     assert "gw_new" not in shown(app)
+
+
+def test_the_admin_page_leads_to_the_traces_only_if_they_are_there(fake, open_page):
+    fake.replies["GET /api/health"] = {}
+    app = signed_in(fake, open_page)
+    assert [link.label for link in app.get("link_button")] == ["Open the Grafana dashboards"]
+    fake.replies["GET /"] = {}
+    links = [link.label for link in app.run().get("link_button")]
+    assert links == ["Open the Grafana dashboards", "Open the traces"]

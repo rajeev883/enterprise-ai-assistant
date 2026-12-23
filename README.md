@@ -10,10 +10,15 @@ an agent system that asks a human before doing anything risky.
 | [RAG service](rag/) | Working: Markdown, HTML and PDF ingestion, hybrid search with reranking, answers with checked citations, and an eval |
 | [Agent service](agents/) | Working: a supervisor with research, writing, review and action agents, approval before anything risky, memory, background runs and an audit trail that can be replayed |
 | [UI](ui/) | Working: chat with live answers and sources, the agents' steps, approvals, memory and administration |
+| [Observability](observability/) | Working: one trace per request across all services, four Grafana dashboards, and JSON logs that carry the trace's id |
 
 ![The agents have written an email and wait for approval](docs/images/ui-approval.png)
 
 *The approval card, with a stand-in for the model.*
+
+![One task as a trace, from the UI through the agents to the model](docs/images/trace.png)
+
+*What happened in that task, and how long each step took. [More](observability/README.md).*
 
 ## Agent results
 
@@ -139,15 +144,19 @@ docker compose exec ollama ollama pull llama3.2:1b
 python gateway/examples/chat.py "Say hello" local
 ```
 
-### Dashboard
+### Dashboards and traces
 
 ```
-docker compose --profile gateway --profile observability up -d --build --wait
+docker compose --profile agents --profile observability up -d --build --wait
 ```
 
-Open <http://localhost:3000>. It shows traffic by provider, latency, cost per
-team, fallbacks and circuit breakers, and needs no login. It uses about 450 MB
-more memory. [More about it](observability/README.md).
+- <http://localhost:3000> has four dashboards: the gateway, document search, the agents,
+  and cost against budget.
+- <http://localhost:16686> shows each request as one trace, from the UI through the
+  agents and document search to the provider that answered. Choose the service `ui`.
+
+Neither needs a login. They use about 400 MB more memory.
+[More about them](observability/README.md).
 
 ### Stopping
 

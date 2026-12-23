@@ -59,11 +59,13 @@ class FakeGateway(httpx.AsyncBaseTransport):
 
     def __init__(self) -> None:
         self.requests: list[dict] = []
+        self.traces: list[str] = []
         self.reply: Callable[[dict], str | httpx.Response] = lambda body: "1: SUPPORTED"
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(await request.aread())
         self.requests.append(body)
+        self.traces.append(request.headers.get("traceparent", ""))
         reply = self.reply(body)
         if isinstance(reply, httpx.Response):
             return reply

@@ -9,6 +9,7 @@ from uuid import UUID
 
 from pydantic import Field
 
+from app import telemetry
 from app.store import Row, Store
 from app.tools.base import Arguments, Tool, ToolError
 from app.tools.writing import Draft
@@ -49,6 +50,7 @@ async def decide(
         final = _validated(actions, approval, final | (args or {}))
     if not await store.decide(approval_id, _STATUS[decision], final, note, user_id):
         raise AlreadyDecided(approval_id)
+    telemetry.decided(_STATUS[decision], approval["created_at"])
     run_id: UUID = approval["run_id"]
     return run_id
 

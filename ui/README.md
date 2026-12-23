@@ -41,6 +41,8 @@ and shows the command that starts it. The UI uses about 160 MB of memory.
 | `GATEWAY_ADMIN_URL` | `http://localhost:8000` | Gateway, for the Admin page only |
 | `GRAFANA_URL` | `http://localhost:3000` | Where the browser finds Grafana |
 | `GRAFANA_INTERNAL_URL` | the same | Where the UI checks if Grafana runs |
+| `JAEGER_URL`, `JAEGER_INTERNAL_URL` | `http://localhost:16686` | The same for Jaeger |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | none | Where traces go. Without it, there are none |
 | `UI_USER_ID` | `demo` | The user whose tasks and memory are shown |
 
 ## Files
@@ -49,6 +51,7 @@ and shows the command that starts it. The UI uses about 160 MB of memory.
 |---|---|
 | `main.py` | The list of pages |
 | `app/services.py` | All calls to other services, and what to tell a person when one fails |
+| `app/tracing.py` | Starts a trace for each question, task and decision |
 | `app/text.py` | Makes text from models and documents safe to show |
 | `app/chat.py`, `tasks.py`, `memory.py`, `admin.py` | The pages |
 | `app/run_view.py`, `steps.py`, `approval_card.py` | One task: progress, steps, approval |

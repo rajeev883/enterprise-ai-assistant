@@ -103,10 +103,10 @@ class Answerer:
             return
         numbered = dict(enumerate(passages, start=1))
         draft = ""
-        with telemetry.stage("generate"):
-            async for piece in stream(*self._prompt(question, numbered)):
-                draft += piece
-                yield piece
+        pieces = stream(*self._prompt(question, numbered))
+        async for piece in telemetry.stage_of_stream("generate", pieces):
+            draft += piece
+            yield piece
         yield await self._check(draft.strip(), numbered)
 
     def _prompt(self, question: str, numbered: dict[int, Passage]) -> tuple[str, str, str, int]:
@@ -121,6 +121,7 @@ class Answerer:
             supported = await self._verify(checkable, numbered) if checkable else set()
         result = _assemble(claims, supported, numbered)
         telemetry.ANSWERS.labels(result.confidence).inc()
+        telemetry.describe_answer(result.confidence, len(numbered), len(result.removed))
         return result
 
     async def _verify(self, claims: list[Claim], numbered: dict[int, Passage]) -> set[Claim]:

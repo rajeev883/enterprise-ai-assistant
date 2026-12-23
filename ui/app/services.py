@@ -11,6 +11,8 @@ from urllib.parse import quote
 
 import httpx
 
+from app import tracing
+
 USER = os.environ.get("UI_USER_ID") or "demo"  # everyone is this user until there is a login
 
 # An answer can take minutes on a slow model. The services have shorter limits inside.
@@ -51,7 +53,12 @@ def passage_count() -> int:
 
 def ask(question: str) -> Iterator[str | dict[str, Any]]:
     """The draft in pieces, then the checked answer."""
-    with _request(DOCUMENTS, "POST", "/ask/stream", json={"question": question}) as response:
+    with (
+        tracing.action("question") as headers,
+        _request(
+            DOCUMENTS, "POST", "/ask/stream", json={"question": question}, headers=headers
+        ) as response,
+    ):
         for line in response.iter_lines():
             event = json.loads(line)
             if "error" in event:
@@ -61,14 +68,15 @@ def ask(question: str) -> Iterator[str | dict[str, Any]]:
                 yield event["answer"]
                 return
             yield event["draft"]
-    raise Problem("The answer was cut off", "Please ask again.")
+        raise Problem("The answer was cut off", "Please ask again.")
 
 
 # --- agents ---
 
 
 def start_run(message: str) -> str:
-    return str(_call(AGENTS, "POST", "/runs", json={"message": message})["id"])
+    with tracing.action("task") as headers:
+        return str(_call(AGENTS, "POST", "/runs", json={"message": message}, headers=headers)["id"])
 
 
 def run(run_id: str) -> dict[str, Any]:
@@ -90,7 +98,8 @@ def decide(
     approval_id: str, decision: str, args: dict[str, Any] | None = None, note: str = ""
 ) -> None:
     body = {"decision": decision, "args": args, "note": note}
-    _call(AGENTS, "POST", f"/approvals/{approval_id}", json=body)
+    with tracing.action("decision") as headers:
+        _call(AGENTS, "POST", f"/approvals/{approval_id}", json=body, headers=headers)
 
 
 def memory() -> dict[str, Any]:
@@ -164,7 +173,7 @@ def _call(service: Service, method: str, path: str, **kwargs: Any) -> Any:
 
 @contextmanager
 def _request(service: Service, method: str, path: str, **kwargs: Any) -> Iterator[httpx.Response]:
-    headers = {"X-User-Id": USER} | kwargs.pop("headers", {})
+    headers = {"X-User-Id": USER} | tracing.UNTRACED | kwargs.pop("headers", {})
     try:
         with client.stream(method, service.url + path, headers=headers, **kwargs) as response:
             if response.is_error:
