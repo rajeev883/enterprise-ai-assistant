@@ -1,10 +1,13 @@
 """End to end over HTTP, with a real Postgres and ChromaDB and fake models."""
 
+import asyncio
 import json
 
+import asyncpg
 import httpx
 import pytest
 
+from app import ratings
 from app.answer import NOT_FOUND
 from tests.conftest import FakeGateway, sse
 from tests.pdf import make_pdf
@@ -107,7 +110,71 @@ async def test_a_live_answer_ends_with_the_checked_one(
     assert last["answer"]["answer"] == "Hotels cost 200 dollars [1]."
     assert last["answer"]["removed"] == ["Flights are free [1]."]
     body = {"question": "What do hotels cost?"}
-    assert (await client.post("/ask", json=body)).json() == last["answer"]
+    whole = (await client.post("/ask", json=body)).json()
+    own = {"id", "details"}  # each answer has its own
+    assert {k: v for k, v in whole.items() if k not in own} == {
+        k: v for k, v in last["answer"].items() if k not in own
+    }
+
+
+@pytest.mark.parametrize("path", ["/ask", "/ask/stream"])
+async def test_an_answer_says_how_it_was_made(
+    client: httpx.AsyncClient, gateway: FakeGateway, path: str
+) -> None:
+    await add(client, ("a.md", EXPENSES), ("b.html", LEAVE))
+    gateway.reply = cite_everything
+    for _ in range(2):  # the second answer must not list the calls of the first
+        response = await client.post(path, json={"question": "What do hotels cost?"})
+        last = json.loads(response.text.splitlines()[-1])
+        details = last.get("answer" if path.endswith("stream") else "", last)["details"]
+        assert [(p["number"], p["title"], p["cited"]) for p in details["passages"]] == [
+            (1, "Expenses", True),
+            (2, "Leave", False),
+        ]
+        draft, check = details["calls"]
+        for call, alias, cost in ((draft, "smart", 0.002), (check, "cheap", 0.001)):
+            assert (call["provider"], call["model"]) == ("fake", f"{alias}-model")
+            assert (call["cost_usd"], call["from_backup"]) == (cost, alias == "cheap")
+        assert details["seconds"] >= details["search_seconds"] > 0
+
+
+RATED = "11111111-1111-4111-8111-111111111111"
+
+
+async def test_a_rating_can_be_changed_and_withdrawn(client: httpx.AsyncClient) -> None:
+    url = f"/ratings/{RATED}"
+    text = {"question": "Hotels?", "answer": "200 dollars."}
+    assert (await client.put(url, json={"helpful": True, **text})).status_code == 204
+    assert (await client.put(url, json={"helpful": False, **text})).status_code == 204
+    found = (await client.get("/ratings")).json()
+    assert (found["helpful"], found["unhelpful"]) == (0, 1)
+    [latest] = found["latest_unhelpful"]
+    assert (latest["question"], latest["answer"]) == ("Hotels?", "200 dollars.")
+    assert (await client.delete(url)).status_code == 204
+    assert (await client.get("/ratings")).json()["unhelpful"] == 0
+
+
+async def test_a_rating_needs_no_text(client: httpx.AsyncClient) -> None:
+    await client.put(f"/ratings/{RATED}", json={"helpful": False})
+    [latest] = (await client.get("/ratings")).json()["latest_unhelpful"]
+    assert (latest["question"], latest["answer"]) == (None, None)
+
+
+async def test_ratings_are_deleted_after_90_days(
+    client: httpx.AsyncClient, database_url: str
+) -> None:
+    async with asyncpg.create_pool(database_url, min_size=1) as pool:
+        await pool.execute(
+            "INSERT INTO ratings (answer_id, helpful, ts) VALUES "
+            "(gen_random_uuid(), true, now() - interval '91 days'), "
+            "(gen_random_uuid(), true, now() - interval '89 days')"
+        )
+        cleaning = asyncio.create_task(ratings.keep_forgetting(pool))
+        async with asyncio.timeout(5):
+            while await pool.fetchval("SELECT count(*) FROM ratings") > 1:
+                await asyncio.sleep(0.02)
+        cleaning.cancel()
+        assert await pool.fetchval("SELECT count(*) FROM ratings") == 1
 
 
 @pytest.mark.parametrize(

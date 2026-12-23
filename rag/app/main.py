@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import time
+import uuid
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
@@ -20,9 +21,11 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, Field, StringConstraints
 
-from app import db, telemetry, tracing
+from app import db, ratings, telemetry, tracing
 from app.answer import Answer, Answerer
 from app.config import Settings
+from app.details import Record
+from app.details import start as start_record
 from app.documents import Chunk, RawDocument
 from app.gateway import Gateway, GatewayError
 from app.ingest import Ingestor, open_keywords
@@ -91,7 +94,50 @@ class CitationOut(SourceOut):
     link: str = Field(description="Where this service returns the full passage")
 
 
+class PassageOut(BaseModel):
+    """A passage that the model was given, whether or not the answer uses it."""
+
+    number: int
+    title: str
+    section: str
+    cited: bool
+
+
+class ModelCallOut(BaseModel):
+    provider: str
+    model: str
+    seconds: float
+    cost_usd: float = Field(description="At list prices, also on a free plan")
+    from_backup: bool
+
+
+class DetailsOut(BaseModel):
+    seconds: float
+    search_seconds: float
+    passages: list[PassageOut]
+    calls: list[ModelCallOut] = Field(description="The draft, then the check if there was one")
+
+    @classmethod
+    def of(cls, record: Record, answer: Answer) -> "DetailsOut":
+        cited = {citation.number for citation in answer.citations}
+        return cls(
+            seconds=record.seconds,
+            search_seconds=record.search_seconds,
+            passages=[
+                PassageOut(
+                    number=number,
+                    title=passage.chunk.title,
+                    section=passage.chunk.section_path,
+                    cited=number in cited,
+                )
+                for number, passage in enumerate(record.passages, start=1)
+            ],
+            calls=[ModelCallOut(**vars(call)) for call in record.calls],
+        )
+
+
 class AnswerOut(BaseModel):
+    id: str = Field(description="Names the answer when somebody rates it")
     answer: str
     found: bool
     confidence: str = Field(
@@ -100,10 +146,15 @@ class AnswerOut(BaseModel):
     )
     citations: list[CitationOut]
     removed: list[str] = Field(description="Sentences left out because no passage supports them")
+    private: bool = Field(
+        default=False, description="From somebody's own document, so never stored"
+    )
+    details: DetailsOut | None = Field(default=None, description="How the answer was made")
 
     @classmethod
-    def of(cls, answer: Answer) -> "AnswerOut":
+    def of(cls, answer: Answer, record: Record | None = None) -> "AnswerOut":
         return cls(
+            id=str(uuid.uuid4()),
             answer=answer.text,
             found=answer.found,
             confidence=answer.confidence,
@@ -116,6 +167,7 @@ class AnswerOut(BaseModel):
                 for citation in answer.citations
             ],
             removed=answer.removed,
+            details=DetailsOut.of(record, answer) if record else None,
         )
 
 
@@ -151,6 +203,7 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
         ):
             await db.migrate(pool)
             gateway = Gateway(client, config.gateway_url, config.gateway_api_key)
+            app.state.pool = pool
             app.state.store = store
             app.state.retriever = retriever
             app.state.passages = config.passages
@@ -167,8 +220,10 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
                 config.index_version,
                 keyword_path,
             )
+            forgetting = asyncio.create_task(ratings.keep_forgetting(pool))
             logger.info("ready with %d passages", len(keywords))
             yield
+            forgetting.cancel()
         tracing.stop()
 
     app = FastAPI(title="RAG service", lifespan=lifespan)
@@ -178,6 +233,7 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
     app.add_api_route("/ask", ask, methods=["POST"], response_model=AnswerOut)
     app.add_api_route("/ask/stream", ask_stream, methods=["POST"], response_model=None)
     app.add_api_route("/sources/{id}", source, methods=["GET"], response_model=SourceOut)
+    app.include_router(ratings.router)
     app.add_exception_handler(GatewayError, _on_gateway_error)
     for error in _STORE_ERRORS:
         app.add_exception_handler(error, _on_store_down)
@@ -227,8 +283,10 @@ async def ingest(
 async def ask(body: Question, request: Request) -> AnswerOut:
     state = request.app.state
     with _measured():
+        record = start_record()
         passages = await _search(state, body.question)
-        return AnswerOut.of(await state.answerer.answer(body.question, passages))
+        record.searched(passages)
+        return AnswerOut.of(await state.answerer.answer(body.question, passages), record)
 
 
 async def _search(state: Any, question: str) -> list[Passage]:
@@ -271,10 +329,12 @@ async def ask_stream(body: Question, request: Request) -> StreamingResponse:
 async def _answer_lines(state: Any, question: str) -> AsyncIterator[str]:
     try:
         with _measured():
+            record = start_record()
             passages = await _search(state, question)
+            record.searched(passages)
             async for part in state.answerer.answer_live(question, passages, state.stream):
                 if isinstance(part, Answer):
-                    yield _line({"answer": AnswerOut.of(part).model_dump()})
+                    yield _line({"answer": AnswerOut.of(part, record).model_dump()})
                 else:
                     yield _line({"draft": part})
     except GatewayError as exc:
