@@ -3,11 +3,14 @@
 #                              tried again only if no provider comes after it
 #   retry_base_seconds         the wait before retry n is random, between 0 and
 #                              retry_base_seconds * 2^(n-1)
+#   last_start_seconds         once a request is this old, no other try or provider
+#                              is started, so a long chain can't add up
 #   breaker_failure_threshold  failures in a row before a provider is skipped
 #   breaker_cooldown_seconds   how long it is skipped before one probe request
 routing:
   max_attempts: 2
   retry_base_seconds: 0.5
+  last_start_seconds: 75
   breaker_failure_threshold: 5
   breaker_cooldown_seconds: 30
 

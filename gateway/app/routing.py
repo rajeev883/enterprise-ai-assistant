@@ -9,6 +9,7 @@ For each target in the alias's chain:
   - on a 4xx, never retry. If the caller's request is at fault, stop, because
     every provider would refuse it. Otherwise (bad key, unknown model, rate
     limit) the problem is ours with this provider, so move on to the next one.
+Nothing new is started once the request is routing.last_start_seconds old.
 """
 
 import asyncio
@@ -180,6 +181,7 @@ class Router:
     ) -> tuple[Route, T]:
         errors: list[ProviderError] = []
         waited = 0.0
+        deadline = time.monotonic() + self._routing.last_start_seconds
 
         async def traced_call(route: Route, prepared: CompletionRequest) -> T:
             with tracing.tracer.start_as_current_span(
@@ -195,6 +197,9 @@ class Router:
                 raise ToolsNotSupported(alias)
         for route in routes:
             name = route.provider.name
+            if errors and time.monotonic() >= deadline:
+                logger.warning("gave up: alias=%s, no time left for provider=%s", alias, name)
+                break
             if not await self._breaker.allow(name):
                 logger.info("skipped: alias=%s provider=%s circuit is open", alias, name)
                 get_current_span().add_event("circuit open", {"gen_ai.provider.name": name})
@@ -204,7 +209,7 @@ class Router:
             start = time.monotonic()
             try:
                 result = await self._with_retries(
-                    name, partial(traced_call, route, prepared), retry_timeouts=is_last
+                    name, partial(traced_call, route, prepared), is_last, deadline
                 )
             except ProviderRejected as exc:
                 if exc.status in CALLER_ERRORS:
@@ -225,7 +230,11 @@ class Router:
         raise errors[0] if len(errors) == 1 else AllProvidersFailed(errors)
 
     async def _with_retries(
-        self, provider: str, call: Callable[[], Awaitable[T]], retry_timeouts: bool
+        self,
+        provider: str,
+        call: Callable[[], Awaitable[T]],
+        retry_timeouts: bool,
+        deadline: float,
     ) -> T:
         attempt = 1
         while True:
@@ -241,7 +250,8 @@ class Router:
                 circuit_open = await self._breaker.record_failure(provider)
                 if isinstance(exc, ProviderTimeout) and not retry_timeouts:
                     raise
-                if circuit_open or attempt >= self._routing.max_attempts:
+                out_of_tries = attempt >= self._routing.max_attempts
+                if circuit_open or out_of_tries or time.monotonic() >= deadline:
                     raise
             # Full jitter: clients that failed together don't all retry together.
             await asyncio.sleep(

@@ -36,7 +36,7 @@ FREE = {"input": 0, "output": 0}
 class Harness:
     """Each provider answers from a list of statuses or exceptions; the last one repeats."""
 
-    def __init__(self, redis, first, second=(200,), threshold=100, attempts=3):
+    def __init__(self, redis, first, second=(200,), threshold=100, attempts=3, last_start=60):
         self.scripts = {"first": list(first), "second": list(second)}
         self.calls = {"first": 0, "second": 0}
         config = GatewayConfig.model_validate(
@@ -44,6 +44,7 @@ class Harness:
                 "routing": {
                     "max_attempts": attempts,
                     "retry_base_seconds": 0,
+                    "last_start_seconds": last_start,
                     "breaker_failure_threshold": threshold,
                     "breaker_cooldown_seconds": COOLDOWN,
                 },
@@ -93,6 +94,13 @@ async def test_a_timeout_of_the_last_provider_is_retried(redis):
     harness = Harness(redis, first=[401], second=[httpx.ReadTimeout("slow"), 200])
     assert await harness.served_by() == "second"
     assert harness.calls == {"first": 1, "second": 2}
+
+
+async def test_nothing_new_is_started_for_an_old_request(redis):
+    harness = Harness(redis, first=[503], last_start=1e-9)
+    with pytest.raises(ProviderUnavailable):
+        await harness.served_by()
+    assert harness.calls == {"first": 1, "second": 0}
 
 
 async def test_retry_delays_do_not_count_as_the_gateways_own_time(redis, monkeypatch):

@@ -50,6 +50,7 @@ class Target(_Strict):
 class RoutingConfig(_Strict):
     max_attempts: Annotated[int, Field(ge=1)] = 2
     retry_base_seconds: Annotated[float, Field(ge=0)] = 0.5
+    last_start_seconds: Annotated[float, Field(gt=0)] = 75
     breaker_failure_threshold: Annotated[int, Field(ge=1)] = 5
     breaker_cooldown_seconds: Annotated[float, Field(gt=0)] = 30
 

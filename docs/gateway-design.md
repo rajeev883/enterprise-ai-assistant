@@ -87,8 +87,8 @@ provider, so it stops waiting on tokens nobody will read.
 
 Connection errors and 5xx often pass, so they are retried on the same provider
 before moving on. A timeout moves on at once, unless no other provider is left:
-the person has already waited, and a second try can take just as long. The spec says never to retry a 4xx, and the gateway
-doesn't. It does separate two kinds:
+the person has already waited, and a second try can take just as long. The spec
+says never to retry a 4xx, and the gateway doesn't. It does separate two kinds:
 
 - **400, 413, 422:** the caller's request is wrong. Every provider would refuse
   it, so the error goes straight back.
@@ -113,8 +113,10 @@ provider had 120 seconds and timeouts were retried. A Gemini that didn't answer
 then held a question for 4 minutes before Groq got it, but document search stops
 waiting after 3, so nobody saw Groq's answer.
 
-The trade-off is that a slow but good answer is cut off and paid for twice. A production system would also set one deadline for the
-whole request.
+Once a request is 75 seconds old, no other try or provider is started. Without that
+limit, every provider added to a chain would add its own wait.
+
+The trade-off is that a slow but good answer is cut off and paid for twice.
 
 ## Circuit breaker
 
