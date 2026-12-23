@@ -52,6 +52,18 @@ adapters hide that, so a caller always sees OpenAI's shape.
 - **A garbled tool call is retried.** Groq reports one as a 400, although the
   request was fine. The gateway treats it as a provider failure.
 
+## One adapter, seven compatible providers
+
+Gemini, Groq, Cloudflare, OpenRouter, NVIDIA, Cerebras and Mistral all copy OpenAI's API,
+each with small differences. Those are settings in `models.yaml`, not subclasses:
+Cloudflare stops at 256 tokens unless told otherwise and refuses `null` as a message's
+text, and Mistral wants tool call ids of 9 characters, also for calls that another
+provider made before a failover. A new compatible provider is then usually only a few
+lines of YAML.
+
+Free tiers differ in what they allow. NVIDIA's trial terms rule out production use, so
+the server's setup script doesn't ask for that key.
+
 ## The first token is awaited before the 200
 
 An HTTP status can't change once it is sent. The gateway waits for the first
@@ -85,9 +97,10 @@ provider, so it stops waiting on tokens nobody will read.
 
 ## Which failures are retried, and which move on
 
-Timeouts, connection errors and 5xx often pass, so they are retried on the same
-provider before moving on. The spec says never to retry a 4xx, and the gateway
-doesn't. It does separate two kinds:
+Connection errors and 5xx often pass, so they are retried on the same provider
+before moving on. A timeout moves on at once, unless no other provider is left:
+the person has already waited, and a second try can take just as long. The spec
+says never to retry a 4xx, and the gateway doesn't. It does separate two kinds:
 
 - **400, 413, 422:** the caller's request is wrong. Every provider would refuse
   it, so the error goes straight back.
@@ -106,9 +119,16 @@ The delay before a retry is random between zero and a limit that doubles each
 time ("full jitter"). Without the randomness, all the callers that failed
 together would retry together and hit a recovering provider at once.
 
-The trade-off is waiting time. In the worst case a request waits for a full
-timeout on every attempt. A production system would also set one deadline for the
-whole request.
+Waiting time is limited per provider: 30 seconds for Gemini and Groq, 90 for
+OpenAI's and Anthropic's larger models, and 120 for a local model. At first every
+provider had 120 seconds and timeouts were retried. A Gemini that didn't answer
+then held a question for 4 minutes before Groq got it, but document search stops
+waiting after 3, so nobody saw Groq's answer.
+
+Once a request is 75 seconds old, no other try or provider is started. Without that
+limit, every provider added to a chain would add its own wait.
+
+The trade-off is that a slow but good answer is cut off and paid for twice.
 
 ## Circuit breaker
 
@@ -191,7 +211,8 @@ Metrics are labelled by team, provider and status, never by API key or request.
 Each distinct label value creates a new time series, and unbounded ones are a
 common way to overload Prometheus.
 
-The overhead metric leaves out the time spent waiting for providers. Total
+The overhead metric leaves out the time spent waiting for providers, including
+the delays between retries. Total
 latency mostly shows how slow the model is. Overhead shows whether the gateway
 itself is the problem.
 

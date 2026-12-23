@@ -40,6 +40,17 @@
 - A login with Google, for a public site. `ADMIN_EMAILS` and `ALLOWED_EMAILS` say who gets
   in, and only admins see the Admin page. Each person has their own tasks, approvals and
   memory. Without the login, the UI only opens on the computer it runs on.
+- A guest demo for the public site: with `GUEST_QUESTIONS` set, anyone can ask the documents a
+  few questions a day without an account. There is a limit for each guest and one for all
+  together. Guests' questions go only to AI providers that don't train on them.
+- A privacy page at `/privacy` on the public site.
+- "How this answer was made" under each answer: the passages found, the models asked, the time
+  and the cost. `POST /ask` returns this as `details`, and streams from the gateway carry their
+  cost in the usage chunk.
+- Thumbs up or down for answers, kept for 90 days without a name.
+- A status page for admins, also on the public site: requests, success rate, speed, cost, which
+  provider answered, and the ratings. The gateway serves the numbers at `GET /status`.
+- Example questions stay under the latest answer, and one of them isn't in the documents.
 - Deployment to a public server: `deploy/setup.sh` installs and updates everything on one
   Ubuntu machine, with HTTPS through Caddy. The guide in `deploy/README.md` uses AWS,
   where `deploy/aws.sh` creates, stops and starts the server.
@@ -59,9 +70,17 @@
 - The gateway, document search and the agents write their logs as JSON, with the id of
   the trace that a line belongs to.
 - `GET /memory` returns each note with its id, so that it can be deleted.
+- Five more providers through the OpenAI adapter: Cloudflare Workers AI and OpenRouter,
+  which have free tiers, NVIDIA, which is free for testing only, and Cerebras and
+  Mistral, which need a payment method. Each is off until its key is set.
 
 ### Fixed
 
+- A provider that doesn't answer holds a question for 30 seconds, not 4 minutes. The
+  gateway moves to the next provider after a timeout instead of trying again, and
+  each provider in `models.yaml` can have its own `timeout_seconds`. After 75 seconds
+  it starts no further provider.
+- The gateway's overhead no longer includes the delays between retries.
 - A busy computer no longer makes Docker call a working service unhealthy and refuse
   to start the agents. Health checks get 15 seconds instead of 3 to 5, and document
   search gets 5 minutes to load its models.

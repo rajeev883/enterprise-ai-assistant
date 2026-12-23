@@ -1,6 +1,7 @@
 """Loads config/models.yaml: the providers and the alias -> target chains."""
 
 import os
+import re
 from collections.abc import Mapping
 from decimal import Decimal
 from pathlib import Path
@@ -10,6 +11,10 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "models.yaml"
+
+
+# An env var inside a base_url, such as {CLOUDFLARE_ACCOUNT_ID}.
+_PLACEHOLDER = re.compile(r"\{([A-Z_]+)\}")
 
 
 class _Strict(BaseModel):
@@ -24,15 +29,23 @@ class ProviderConfig(_Strict):
     api_key_env: str | None = None
     max_tokens_field: Literal["max_tokens", "max_completion_tokens"] = "max_completion_tokens"
     thought_signatures: bool = False
+    default_max_tokens: Annotated[int, Field(gt=0)] | None = None
+    empty_text_with_tool_calls: bool = False
+    short_tool_call_ids: bool = False
+    stream_usage_option: bool = True
+    timeout_seconds: Annotated[float, Field(gt=0)] | None = None
 
     def resolve_base_url(self, env: Mapping[str, str]) -> str:
         override = env.get(self.base_url_env, "") if self.base_url_env else ""
-        return (override or self.base_url).rstrip("/")
+        url = override or self.base_url
+        return _PLACEHOLDER.sub(lambda name: env.get(name[1], "").strip(), url).rstrip("/")
 
     def resolve_api_key(self, env: Mapping[str, str]) -> str | None:
         return (env.get(self.api_key_env, "").strip() or None) if self.api_key_env else None
 
     def is_configured(self, env: Mapping[str, str]) -> bool:
+        if any(not env.get(name, "").strip() for name in _PLACEHOLDER.findall(self.base_url)):
+            return False
         return self.api_key_env is None or self.resolve_api_key(env) is not None
 
 
@@ -49,6 +62,7 @@ class Target(_Strict):
 class RoutingConfig(_Strict):
     max_attempts: Annotated[int, Field(ge=1)] = 2
     retry_base_seconds: Annotated[float, Field(ge=0)] = 0.5
+    last_start_seconds: Annotated[float, Field(gt=0)] = 75
     breaker_failure_threshold: Annotated[int, Field(ge=1)] = 5
     breaker_cooldown_seconds: Annotated[float, Field(gt=0)] = 30
 

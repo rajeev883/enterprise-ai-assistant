@@ -3,10 +3,13 @@
 For each target in the alias's chain:
   - skip it if the request has tools and the model can't use them
   - skip it if its circuit is open
-  - on a timeout, connection error or 5xx, retry with backoff, then move on
+  - on a connection error or 5xx, retry with backoff, then move on
+  - on a timeout, move on. Only the last target is retried, because someone has
+    already waited long and another provider is likelier to answer
   - on a 4xx, never retry. If the caller's request is at fault, stop, because
     every provider would refuse it. Otherwise (bad key, unknown model, rate
     limit) the problem is ours with this provider, so move on to the next one.
+Nothing new is started once the request is routing.last_start_seconds old.
 """
 
 import asyncio
@@ -32,6 +35,7 @@ from app.providers.base import (
     Provider,
     ProviderError,
     ProviderRejected,
+    ProviderTimeout,
     StreamEvent,
 )
 
@@ -73,7 +77,7 @@ class Route:
     target: Target
     is_fallback: bool = False
     dropped_params: tuple[str, ...] = ()
-    provider_seconds: float = 0.0  # spent waiting on providers, failed attempts included
+    provider_seconds: float = 0.0  # spent on providers, failed attempts and retry delays included
 
 
 class Router:
@@ -177,17 +181,13 @@ class Router:
     ) -> tuple[Route, T]:
         errors: list[ProviderError] = []
         waited = 0.0
+        deadline = time.monotonic() + self._routing.last_start_seconds
 
-        async def timed_call(route: Route, prepared: CompletionRequest) -> T:
-            nonlocal waited
-            start = time.monotonic()
-            try:
-                with tracing.tracer.start_as_current_span(
-                    _span_name(route), kind=SpanKind.CLIENT, attributes=_span_attributes(route)
-                ):
-                    return await call(route, prepared)
-            finally:
-                waited += time.monotonic() - start
+        async def traced_call(route: Route, prepared: CompletionRequest) -> T:
+            with tracing.tracer.start_as_current_span(
+                _span_name(route), kind=SpanKind.CLIENT, attributes=_span_attributes(route)
+            ):
+                return await call(route, prepared)
 
         routes = self.chain(alias)
         if request.tools:
@@ -197,13 +197,20 @@ class Router:
                 raise ToolsNotSupported(alias)
         for route in routes:
             name = route.provider.name
+            if errors and time.monotonic() >= deadline:
+                logger.warning("gave up: alias=%s, no time left for provider=%s", alias, name)
+                break
             if not await self._breaker.allow(name):
                 logger.info("skipped: alias=%s provider=%s circuit is open", alias, name)
                 get_current_span().add_event("circuit open", {"gen_ai.provider.name": name})
                 continue
             route, prepared = _fit_to_target(route, request)
+            is_last = route.target is routes[-1].target
+            start = time.monotonic()
             try:
-                result = await self._with_retries(name, partial(timed_call, route, prepared))
+                result = await self._with_retries(
+                    name, partial(traced_call, route, prepared), is_last, deadline
+                )
             except ProviderRejected as exc:
                 if exc.status in CALLER_ERRORS:
                     raise
@@ -214,13 +221,21 @@ class Router:
                 logger.info(
                     "served: alias=%s provider=%s fallback=%s", alias, name, route.is_fallback
                 )
+                waited += time.monotonic() - start
                 return replace(route, provider_seconds=waited), result
+            waited += time.monotonic() - start
         if not errors:
             raise AllCircuitsOpen(alias)
         # One failure keeps its own status, such as 429 with Retry-After.
         raise errors[0] if len(errors) == 1 else AllProvidersFailed(errors)
 
-    async def _with_retries(self, provider: str, call: Callable[[], Awaitable[T]]) -> T:
+    async def _with_retries(
+        self,
+        provider: str,
+        call: Callable[[], Awaitable[T]],
+        retry_timeouts: bool,
+        deadline: float,
+    ) -> T:
         attempt = 1
         while True:
             try:
@@ -233,7 +248,10 @@ class Router:
             except ProviderError as exc:
                 logger.warning("attempt %d failed: %s", attempt, exc.message)
                 circuit_open = await self._breaker.record_failure(provider)
-                if circuit_open or attempt >= self._routing.max_attempts:
+                if isinstance(exc, ProviderTimeout) and not retry_timeouts:
+                    raise
+                out_of_tries = attempt >= self._routing.max_attempts
+                if circuit_open or out_of_tries or time.monotonic() >= deadline:
                     raise
             # Full jitter: clients that failed together don't all retry together.
             await asyncio.sleep(

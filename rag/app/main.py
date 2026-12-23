@@ -63,6 +63,9 @@ class Question(BaseModel):
     question: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=3, max_length=2000)
     ]
+    private: bool = Field(
+        default=False, description="Use only AI providers that don't train on what they get"
+    )
 
 
 class SourceOut(BaseModel):
@@ -210,6 +213,9 @@ def create_app(settings: Settings | None = None, overrides: Overrides | None = N
             app.state.answerer = Answerer(
                 gateway.complete, config.answer_model, config.verify_model
             )
+            app.state.private_answerer = Answerer(
+                gateway.complete, config.private_answer_model, config.private_verify_model
+            )
             app.state.stream = gateway.stream
             app.state.ingestor = Ingestor(
                 pool,
@@ -286,7 +292,12 @@ async def ask(body: Question, request: Request) -> AnswerOut:
         record = start_record()
         passages = await _search(state, body.question)
         record.searched(passages)
-        return AnswerOut.of(await state.answerer.answer(body.question, passages), record)
+        return AnswerOut.of(await _answerer(state, body).answer(body.question, passages), record)
+
+
+def _answerer(state: Any, body: Question) -> Answerer:
+    chosen: Answerer = state.private_answerer if body.private else state.answerer
+    return chosen
 
 
 async def _search(state: Any, question: str) -> list[Passage]:
@@ -320,19 +331,20 @@ async def ask_stream(body: Question, request: Request) -> StreamingResponse:
     `{"answer": {...}}`, as `/ask` returns it, or `{"error": {...}}`.
     """
     return StreamingResponse(
-        _answer_lines(request.app.state, body.question),
+        _answer_lines(request.app.state, body),
         media_type="application/x-ndjson",
         headers={"cache-control": "no-cache", "x-accel-buffering": "no"},
     )
 
 
-async def _answer_lines(state: Any, question: str) -> AsyncIterator[str]:
+async def _answer_lines(state: Any, body: Question) -> AsyncIterator[str]:
     try:
         with _measured():
             record = start_record()
-            passages = await _search(state, question)
+            passages = await _search(state, body.question)
             record.searched(passages)
-            async for part in state.answerer.answer_live(question, passages, state.stream):
+            answerer = _answerer(state, body)
+            async for part in answerer.answer_live(body.question, passages, state.stream):
                 if isinstance(part, Answer):
                     yield _line({"answer": AnswerOut.of(part, record).model_dump()})
                 else:

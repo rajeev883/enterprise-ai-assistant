@@ -1,12 +1,16 @@
 # How failures are handled.
-#   max_attempts               tries per provider, including the first
+#   max_attempts               tries per provider, including the first. A timeout is
+#                              tried again only if no provider comes after it
 #   retry_base_seconds         the wait before retry n is random, between 0 and
 #                              retry_base_seconds * 2^(n-1)
+#   last_start_seconds         once a request is this old, no other try or provider
+#                              is started, so a long chain can't add up
 #   breaker_failure_threshold  failures in a row before a provider is skipped
 #   breaker_cooldown_seconds   how long it is skipped before one probe request
 routing:
   max_attempts: 2
   retry_base_seconds: 0.5
+  last_start_seconds: 75
   breaker_failure_threshold: 5
   breaker_cooldown_seconds: 30
 
@@ -14,26 +18,39 @@ routing:
 #   type              adapter: openai | anthropic | ollama
 #   api_key_env       env var holding the key. If set here but empty in the
 #                     environment, the provider counts as not configured.
+#   base_url          may contain an env var in braces, which then has to be set too
 #   base_url_env      env var that overrides base_url
 #   max_tokens_field  (openai type) request field that carries the token limit
+#   timeout_seconds   longest wait for the next piece of an answer. Without
+#                     streaming the answer comes in one piece, so it must cover
+#                     all of it. Left out, it is PROVIDER_TIMEOUT_SECONDS in .env
 #   thought_signatures  (openai type) true if tool calls must be sent back with
 #                     the signature they came with, as Gemini requires
+#   default_max_tokens  (openai type) token limit for requests that don't set one
+#   empty_text_with_tool_calls  (openai type) true if a message with tool calls and no
+#                     text needs "" as its text, because null is refused
+#   short_tool_call_ids  (openai type) true if tool call ids must be 9 letters or digits
+#   stream_usage_option  (openai type) false if stream_options is refused, and streams
+#                     report their usage without it
 providers:
   openai:
     type: openai
     base_url: https://api.openai.com/v1
     base_url_env: OPENAI_BASE_URL
     api_key_env: OPENAI_API_KEY
+    timeout_seconds: 90
   anthropic:
     type: anthropic
     base_url: https://api.anthropic.com
     base_url_env: ANTHROPIC_BASE_URL
     api_key_env: ANTHROPIC_API_KEY
+    timeout_seconds: 90
   # Gemini has an OpenAI-compatible API, so it reuses the OpenAI adapter.
   gemini:
     type: openai
     base_url: https://generativelanguage.googleapis.com/v1beta/openai
     api_key_env: GEMINI_API_KEY
+    timeout_seconds: 30
     max_tokens_field: max_tokens
     thought_signatures: true
   # Groq (GroqCloud, not xAI's Grok) runs open models behind the same API shape.
@@ -41,6 +58,46 @@ providers:
     type: openai
     base_url: https://api.groq.com/openai/v1
     api_key_env: GROQ_API_KEY
+    timeout_seconds: 30
+  # Cloudflare Workers AI. Free: 10,000 "neurons" a day, about 200,000 tokens.
+  cloudflare:
+    type: openai
+    base_url: https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/v1
+    api_key_env: CLOUDFLARE_API_TOKEN
+    timeout_seconds: 30
+    max_tokens_field: max_tokens
+    default_max_tokens: 4000  # its own default is 256, which cuts answers off
+    empty_text_with_tool_calls: true
+  # OpenRouter. Free: 50 requests a day, only for models that end in ":free".
+  openrouter:
+    type: openai
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+    timeout_seconds: 30
+    max_tokens_field: max_tokens
+  # NVIDIA's hosted models. Free, but its trial terms allow testing only, so don't
+  # set this key on a public site.
+  nvidia:
+    type: openai
+    base_url: https://integrate.api.nvidia.com/v1
+    api_key_env: NVIDIA_API_KEY
+    timeout_seconds: 30
+    max_tokens_field: max_tokens
+  # Not free: $5 of credit for 30 days, once the account has a payment method.
+  cerebras:
+    type: openai
+    base_url: https://api.cerebras.ai/v1
+    api_key_env: CEREBRAS_API_KEY
+    timeout_seconds: 30
+  # Not free: without prepaid credit, every request gets a 402.
+  mistral:
+    type: openai
+    base_url: https://api.mistral.ai/v1
+    api_key_env: MISTRAL_API_KEY
+    timeout_seconds: 30
+    max_tokens_field: max_tokens
+    short_tool_call_ids: true
+    stream_usage_option: false
   ollama:
     type: ollama
     base_url: http://localhost:11434
@@ -48,6 +105,8 @@ providers:
 
 # Aliases: what callers ask for, mapped to an ordered chain of targets.
 # The gateway tries them in order and leaves out providers that aren't configured.
+# Fast and dependable ones come first, because last_start_seconds leaves time for only
+# about three that don't answer.
 #   supports_sampling  false if the model rejects temperature / top_p
 #   supports_tools     false if the model can't be used with tools. Requests that
 #                      have tools then skip it
@@ -67,6 +126,19 @@ aliases:
       model: gemini-3.8-flash
     - provider: groq
       model: openai/gpt-oss-120b
+    - provider: cerebras
+      model: gpt-oss-120b
+    - provider: cloudflare
+      model: "@cf/openai/gpt-oss-120b"
+    - provider: mistral
+      model: mistral-small-2603
+      extra_body: {reasoning_effort: none}
+    # Google's Gemma. OpenRouter's free Nemotron models fall under NVIDIA's trial terms.
+    - provider: openrouter
+      model: google/gemma-4-31b-it:free
+    - provider: nvidia
+      model: nvidia/nemotron-3-ultra-550b-a55b
+      extra_body: {chat_template_kwargs: {enable_thinking: false}}
     - provider: ollama
       model: llama3.2:1b
   cheap:
@@ -76,15 +148,60 @@ aliases:
     - provider: anthropic
       model: claude-haiku-5-5
       extra_body: {thinking: {type: disabled}}
-    # Groq comes before Gemini here because it costs far less per token.
+    # These come before Gemini here because they cost far less per token.
     - provider: groq
       model: openai/gpt-oss-20b
       extra_body: {reasoning_effort: low}
+    - provider: cerebras
+      model: gpt-oss-120b
+      extra_body: {reasoning_effort: low}
+    - provider: cloudflare
+      model: "@cf/openai/gpt-oss-20b"
     - provider: gemini
       model: gemini-3.8-flash
+    - provider: mistral
+      model: mistral-small-2603
+      extra_body: {reasoning_effort: none}
+    - provider: openrouter
+      model: google/gemma-4-31b-it:free
+    - provider: nvidia
+      model: nvidia/nemotron-3.5-lightning-30b-a3b
+      extra_body: {chat_template_kwargs: {enable_thinking: false}}
     - provider: ollama
       model: llama3.2:1b
   local:
+    - provider: ollama
+      model: llama3.2:1b
+  # For text that people didn't agree to share: their own PDFs, and what guests type.
+  # Only providers whose terms rule out training on API data. So no free Gemini, which
+  # also has people read some requests, and no OpenRouter, NVIDIA or Mistral.
+  # Checked on 2026-12-23. Check the terms before you add one.
+  private-smart:
+    - provider: openai
+      model: gpt-6.2-sol
+      supports_sampling: false
+      supports_tools: false
+    - provider: anthropic
+      model: claude-opus-5-6
+      extra_body: {output_config: {effort: medium}}
+    - provider: groq
+      model: openai/gpt-oss-120b
+    - provider: cloudflare
+      model: "@cf/openai/gpt-oss-120b"
+    - provider: ollama
+      model: llama3.2:1b
+  private-cheap:
+    - provider: openai
+      model: gpt-6-luna
+      extra_body: {reasoning_effort: none}
+    - provider: anthropic
+      model: claude-haiku-5-5
+      extra_body: {thinking: {type: disabled}}
+    - provider: groq
+      model: openai/gpt-oss-20b
+      extra_body: {reasoning_effort: low}
+    - provider: cloudflare
+      model: "@cf/openai/gpt-oss-20b"
     - provider: ollama
       model: llama3.2:1b
 
@@ -105,5 +222,18 @@ prices_per_1m_usd:
   groq:
     openai/gpt-oss-120b: {input: 0.33, output: 0.71}
     openai/gpt-oss-20b: {input: 0.17, output: 0.36}
+  # The five below were checked on 2026-12-23.
+  cloudflare:
+    "@cf/openai/gpt-oss-120b": {input: 0.35, output: 0.75}
+    "@cf/openai/gpt-oss-20b": {input: 0.20, output: 0.30}
+  openrouter:
+    google/gemma-4-31b-it:free: {input: 0, output: 0}
+  nvidia:  # no price list: its hosted models are for testing only
+    nvidia/nemotron-3-ultra-550b-a55b: {input: 0, output: 0}
+    nvidia/nemotron-3.5-lightning-30b-a3b: {input: 0, output: 0}
+  cerebras:
+    gpt-oss-120b: {input: 0.35, output: 0.75}
+  mistral:
+    mistral-small-2603: {input: 0.15, output: 0.60}
   ollama:
     llama3.2:1b: {input: 0, output: 0}

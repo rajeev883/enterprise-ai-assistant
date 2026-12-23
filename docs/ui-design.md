@@ -82,6 +82,30 @@ Streamlit's cookie lasts 30 days. An address counts only if Google has verified 
 Data is stored under Google's id for the account, not the address. An address can pass to
 another person, and the id also keeps addresses out of the tickets that all users can read.
 
+## Guests, and how well a limit can hold
+
+A recruiter won't ask for an invitation just to try a demo. So a guest can ask a few questions
+without an account. Tasks need a login, because each takes about ten AI requests.
+
+Without an account, no limit per person is exact. A cookie or a session is new after a click. The
+network address is harder to change, so it is what counts. It is wrong both ways: an office may
+share one address, and a phone that leaves the Wi-Fi gets another. IPv6 is counted by /64
+network, because one device has many addresses in it. The real protection is the second limit,
+for all guests together. It keeps guests from using up the free plan's requests.
+
+Caddy writes the visitor's address at the end of `X-Forwarded-For`. Only that last entry is
+read, because a visitor can send the header with anything in it.
+
+The counters are in Redis. One script checks and raises both, so two questions at the same
+moment can't both be the last one. The key is a hash of the address made with a secret, because
+a plain hash of an address can be undone by trying all of them. It expires after 24 hours. If
+Redis is down, guests have to wait: the gateway lets requests through in that case because its
+budgets still apply, but here nothing else would stop them.
+
+Guests' questions go only to AI providers that don't train on them. That is fairer to somebody
+who just clicks a button. It is also needed: Google's terms don't allow the free Gemini plan for
+apps offered to people in the EU, Switzerland or the UK.
+
 ## The agent service checks for itself
 
 It used to believe a header with the user's name, so whoever could reach it could be anyone.
@@ -99,3 +123,33 @@ The project should start without a Google account. The danger is putting that se
 accident, so without a login the UI only answers when it is opened as `localhost`. One Google
 setting without the others also keeps it closed. This reads the `Host` header, which a caller
 can fake if the port itself is public, so Docker Compose still binds it to `127.0.0.1`.
+
+## A status page instead of a public Grafana
+
+The site's owner wants to see traffic, cost and failures on the public site too. Opening Grafana
+to the internet would show the system's internals and add a second login to protect. The Status
+page shows only the few numbers that matter, behind the login that is already there.
+
+The numbers come from the gateway's usage log, not from Prometheus. The log is exact, it is there
+without the monitoring containers, and a restart doesn't reset it. Medians are used, not
+averages, because one slow request would hide how fast the others were.
+
+`GET /status` needs no key, like `/metrics`, and names no team. Neither has a public
+port. A larger system would give the services identities of their own, so that being on the
+internal network isn't enough.
+
+## Every answer shows its work
+
+People trust an answer more if they can check it. The section under each answer lists what the
+search found, which model wrote the draft, which one checked it, and what that took. It is
+closed at first, because most people only want the answer.
+
+The record is made where the calls happen, not read back from the traces: traces are optional
+and only the operator sees them.
+
+## Thumbs without names
+
+A thumb down is only useful with the question and the answer, so both are stored, and a line
+beside the thumbs says so. Who clicked isn't stored, and everything is deleted after 90 days. The
+text of answers about somebody's own document is never sent. The ratings come from whoever felt
+like clicking, so they point to bad answers, but the eval measures the quality.

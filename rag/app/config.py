@@ -18,6 +18,9 @@ class Settings:
     gateway_api_key: str = ""
     answer_model: str = "smart"
     verify_model: str = "cheap"
+    # For text that must not end up as training data.
+    private_answer_model: str = "private-smart"
+    private_verify_model: str = "private-cheap"
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     reranker_model: str = "cross-encoder/ms-marco-MiniLM-L6-v2"
     chunks: ChunkSettings = ChunkSettings()
@@ -41,6 +44,8 @@ class Settings:
             gateway_api_key=text("GATEWAY_API_KEY", ""),
             answer_model=text("ANSWER_MODEL", cls.answer_model),
             verify_model=text("VERIFY_MODEL", cls.verify_model),
+            private_answer_model=text("PRIVATE_ANSWER_MODEL", cls.private_answer_model),
+            private_verify_model=text("PRIVATE_VERIFY_MODEL", cls.private_verify_model),
             embedding_model=text("EMBEDDING_MODEL", cls.embedding_model),
             reranker_model=text("RERANKER_MODEL", cls.reranker_model),
             chunks=ChunkSettings(strategy="fixed" if strategy == "fixed" else "structure"),

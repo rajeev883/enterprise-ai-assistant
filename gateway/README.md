@@ -22,6 +22,7 @@ runs at <http://localhost:8000>, with its API described at <http://localhost:800
 | `GET /v1/models` | The aliases you can ask for |
 | `GET /health` | Liveness, and which providers have credentials. Needs no key |
 | `GET /metrics` | Prometheus metrics. Needs no key, so don't expose it publicly |
+| `GET /status` | Requests, speed and cost of the last days, by provider. Needs no key either, and names no team |
 | `GET /admin/teams` | Every team with its budget, limits and working keys |
 | `POST /admin/teams` | Create a team with a budget and rate limits |
 | `PATCH /admin/teams/{id}` | Change a team's budget or limits |
@@ -33,6 +34,7 @@ The `/v1` endpoints take a team's key as `Authorization: Bearer gw_...`. The
 `/admin` endpoints take `X-Admin-Key`.
 
 Callers ask for an alias (`smart`, `cheap` or `local`), never a provider's model.
+`private-smart` and `private-cheap` use only providers that don't train on API data.
 [`config/models.yaml`](config/models.yaml) maps each alias to an
 ordered list of provider and model pairs. The gateway tries them in order and
 leaves out providers that have no key.
@@ -52,7 +54,8 @@ changes its prices, then restart the gateway.
 
 | What happens | What the gateway does |
 |---|---|
-| Timeout, connection error or 5xx | Retries with a random, growing delay, then moves to the next provider |
+| Connection error or 5xx | Retries with a random, growing delay, then moves to the next provider |
+| Timeout | Moves to the next provider without a retry. The last one is retried |
 | Bad key, no credit, unknown model or rate limit | Moves to the next provider without a retry |
 | The request itself is invalid (400) | Returns the error, because every provider would refuse it |
 | 5 failures in a row | Skips that provider for 30 seconds, then sends one test request |

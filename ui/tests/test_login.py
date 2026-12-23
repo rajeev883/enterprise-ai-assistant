@@ -6,7 +6,6 @@ from pathlib import Path
 import jwt
 import pytest
 from conftest import shown
-from streamlit.testing.v1 import AppTest
 
 from app import login, services, start
 from app.login import Settings
@@ -19,34 +18,6 @@ COMPLETE = {
     "ADMIN_EMAILS": "Boss@example.com",
     "ALLOWED_EMAILS": "ann@other.org, example.com",
 }
-MAIN = str(Path(__file__).parent.parent / "main.py")
-
-
-@pytest.fixture
-def visit(monkeypatch, fake):
-    """Open the site with these settings, as this person."""
-
-    def visit_(env, email=None, host="assistant.example.com", **claims):
-        user = {"is_logged_in": False}
-        if email:
-            user = {"is_logged_in": True, "sub": "g-1", "email": email, "email_verified": True}
-        monkeypatch.setattr(login, "settings", Settings.from_env(env))
-        monkeypatch.setattr(login, "_user", lambda: user | claims)
-        monkeypatch.setattr(login.st.context.__class__, "headers", {"Host": host})
-        # AppTest can't list the pages of st.navigation, so note what it is given.
-        pages = []
-        real = login.st.navigation
-
-        def navigation(given):
-            pages.extend(page.title for page in given)
-            return real(given)
-
-        monkeypatch.setattr(login.st, "navigation", navigation)
-        app = AppTest.from_file(MAIN, default_timeout=20).run()
-        assert not app.exception
-        return app, pages
-
-    return visit_
 
 
 # --- without a login ---

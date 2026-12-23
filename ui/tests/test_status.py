@@ -97,7 +97,7 @@ def test_examples_stay_until_they_are_asked(fake, open_page):
     fake.replies["POST /ask/stream"] = lambda _: httpx.Response(200, text=line)
     first = "What should I do if I lose my laptop?"
     press(app, first)
-    assert fake.sent("POST /ask/stream")[-1] == {"question": first}
+    assert fake.sent("POST /ask/stream")[-1]["question"] == first
     labels = [button.label for button in app.button]
     assert first not in labels
     assert "How do I ask for time off?" in labels

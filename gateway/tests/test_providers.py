@@ -266,3 +266,33 @@ async def test_unicode_line_separator_inside_a_token_survives(client_for, reques
     client = client_for(lambda _: httpx.Response(200, content=body))
     events = [e async for e in make("openai", client).stream("m", request_)]
     assert events[0] == TextDelta(text)
+
+
+async def test_stream_options_can_be_left_out(client_for, request_):
+    bodies = []
+
+    def answer(request):
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, text=STREAMS["openai"])
+
+    for wanted in (True, False):
+        provider = OpenAIProvider(
+            "p", client_for(answer), "http://upstream", "k", stream_usage_option=wanted
+        )
+        events = [event async for event in provider.stream("m", request_)]
+        assert events[-1] == StreamEnd("stop", Usage(7, 2))
+    assert ["stream_options" in body for body in bodies] == [True, False]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"success": False, "errors": [{"code": 3036, "message": "Out of neurons"}]},
+        {"object": "error", "message": "Out of neurons"},
+        {"status": 429, "title": "Too Many Requests", "detail": "Out of neurons"},
+    ],
+)
+async def test_other_error_formats_keep_their_reason(client_for, request_, body):
+    client = client_for(lambda _: httpx.Response(429, json=body))
+    with pytest.raises(ProviderRejected, match="Out of neurons"):
+        await make("openai", client).complete("m", request_)

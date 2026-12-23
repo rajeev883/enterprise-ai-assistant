@@ -14,9 +14,11 @@ services:
     image: caddy:2-alpine
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:?set it to the name of the site, without https://}
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-}
     ports: ["80:80", "443:443"]
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/site:/srv/site:ro
       - caddy_data:/data  # the certificate
     depends_on:
       ui: {condition: service_healthy}
