@@ -9,7 +9,7 @@ an agent system that asks a human before doing anything risky.
 | [LLM gateway](gateway/) | Working: OpenAI-compatible endpoint, three provider adapters, streaming, model aliases, failover, circuit breaker, team keys, budgets, rate limits, usage logs and a dashboard |
 | [RAG service](rag/) | Working: Markdown, HTML and PDF ingestion, hybrid search with reranking, answers with checked citations, and an eval |
 | [Agent service](agents/) | Working: a supervisor with research, writing, review and action agents, approval before anything risky, memory, background runs and an audit trail that can be replayed |
-| [UI](ui/) | Working: chat with live answers and sources, the agents' steps, approvals, memory and administration |
+| [UI](ui/) | Working: chat with live answers and sources, the agents' steps, approvals, memory and administration, with an optional Google login |
 | [Observability](observability/) | Working: one trace per request across all services, four Grafana dashboards, and JSON logs that carry the trace's id |
 
 ![The agents have written an email and wait for approval](docs/images/ui-approval.png)
@@ -127,6 +127,11 @@ docker compose --profile agents up -d --build --wait
 On the **Chat** page, choose **Give the agents a task** and send "Read ticket 1001 and
 send Dana a reply with the hotel price limit". The agents look it up, write the email
 and wait for your approval. [The same through the API](agents/README.md#run-it).
+
+### Turn on the login
+
+Without a login, there is one user and the UI opens on your own computer only. To let others
+sign in with their Google account, follow [the steps for the UI](ui/README.md#turn-on-the-login).
 
 ### After a change
 

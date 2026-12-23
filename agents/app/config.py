@@ -3,6 +3,8 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+MIN_SECRET = 32
+
 
 @dataclass(frozen=True)
 class Limits:
@@ -17,6 +19,8 @@ class Limits:
 class Settings:
     gateway_url: str = "http://localhost:8000/v1"
     gateway_api_key: str = ""
+    # Shared with the UI, which signs who is asking with it. Empty means one demo user.
+    auth_secret: str = ""
     # A gateway alias. The free plans count requests per model, so the agents and
     # document search can each be pointed at a different one.
     agent_model: str = "smart"
@@ -39,10 +43,14 @@ class Settings:
         def text(name: str, default: str) -> str:
             return env.get(name, "").strip() or default
 
+        auth_secret = text("AUTH_SECRET", "")
+        if auth_secret and len(auth_secret) < MIN_SECRET:
+            raise ValueError(f"AUTH_SECRET needs at least {MIN_SECRET} characters")
         limits = cls.limits
         return cls(
             gateway_url=text("GATEWAY_URL", cls.gateway_url).rstrip("/"),
             gateway_api_key=text("GATEWAY_API_KEY", ""),
+            auth_secret=auth_secret,
             agent_model=text("AGENT_MODEL", cls.agent_model),
             rag_url=text("RAG_URL", cls.rag_url).rstrip("/"),
             database_url=env.get("DATABASE_URL") or None,

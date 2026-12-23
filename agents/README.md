@@ -67,8 +67,9 @@ a run may pause until it may go on.
 | `DELETE /memory/preferences/{key}`, `DELETE /memory/notes/{id}` | Make it forget one thing |
 | `GET /health` | Liveness |
 
-An `X-User-Id` header says who is asking, and is `demo` if left out. It is taken on
-trust, so the service must stay on your own computer until there is a login.
+With `AUTH_SECRET` set, every endpoint but `/health` and `/metrics` needs a token from the UI,
+as `Authorization: Bearer ...`. The UI signs one for the person who is logged in. Without
+`AUTH_SECRET`, everyone is the user `demo`, so the service must stay on your own computer.
 
 | Run status | Meaning |
 |---|---|
@@ -112,6 +113,7 @@ can be set in `.env`.
 |---|---|---|
 | `AGENT_MODEL` | `smart` | The gateway alias that all agents use |
 | `ALLOWED_RECIPIENTS` | `example.com` | Addresses and domains that may get email |
+| `AUTH_SECRET` | none | The same value as in the UI, at least 32 characters |
 | `AGENT_WORKERS` | `1` | Runs worked on at the same time |
 | `MAX_SUPERVISOR_TURNS` | `8` | Then the run stops |
 | `MAX_TOOL_CALLS` | `20` | Then the run stops |
@@ -127,6 +129,7 @@ can be set in `.env`.
 | `app/prompts.py` | What each agent is told |
 | `app/run.py` | The one way to a model or a tool: limits, audit, risk check |
 | `app/tools/` | The tools, with typed inputs |
+| `app/auth.py` | Checks the token that says who is asking |
 | `app/approvals.py` | Approve, edit or reject, exactly once |
 | `app/memory.py` | Preferences in Postgres, notes in ChromaDB |
 | `app/services.py` | Starts and resumes runs |

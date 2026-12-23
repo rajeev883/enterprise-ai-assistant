@@ -37,6 +37,11 @@
   the traces, in the `observability` profile.
 - Grafana dashboards for document search, agent runs, and cost against budget, and the
   metrics behind them. The agents had no metrics before.
+- A login with Google, for a public site. `ADMIN_EMAILS` and `ALLOWED_EMAILS` say who gets
+  in, and only admins see the Admin page. Each person has their own tasks, approvals and
+  memory. Without the login, the UI only opens on the computer it runs on.
+- **The agent service no longer reads `X-User-Id`.** With `AUTH_SECRET` set it needs a
+  signed token from the UI, and without it everyone is the user `demo`.
 - CI that runs ruff, mypy and the tests.
 - RAG service (spec Section 5): `POST /ingest`, `POST /ask` and `GET /sources/{id}`.
   It reads Markdown, HTML and PDF, searches with ChromaDB and BM25, reranks, and
