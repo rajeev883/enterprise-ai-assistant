@@ -8,7 +8,8 @@ do the work that follows, such as replying to a ticket, and asks a person before
 changes anything. Behind it, a gateway keeps AI costs within each team's budget and switches
 to another provider when one fails.
 
-**Live site:** pending · **2-minute demo video:** pending
+**Live site:** <https://raj-enterprise-assistant.duckdns.org> (sign-in by invitation, access on
+request) · **2-minute demo video:** pending
 
 ![The agents have written an email and wait for approval](docs/images/ui-approval.png)
 
