@@ -214,22 +214,25 @@ jobs:
           shellcheck deploy/*.sh
           # For the name "localhost", Caddy makes a certificate of its own.
           echo "SITE_ADDRESS=localhost" >> .env
-          docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile agents up -d --wait
+          # On GitHub's machines something else sometimes holds port 443.
+          printf 'services: {caddy: {ports: !override ["10080:80", "10443:443"]}}\n' > ci-ports.yml
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml -f ci-ports.yml --profile agents up -d --wait
           curl="curl --insecure --silent --output /dev/null --retry 5 --retry-all-errors"
-          $curl --fail https://localhost/_stcore/health
-          test "$($curl --write-out '%{http_code}' https://localhost/_stcore/metrics)" = 404
+          $curl --fail https://localhost:10443/_stcore/health
+          test "$($curl --write-out '%{http_code}' https://localhost:10443/_stcore/metrics)" = 404
           # A PDF of up to 5 MB gets through to the UI, which has no session for it. More doesn't.
           head -c 5000000 /dev/zero > 5mb && head -c 7000000 /dev/zero > 7mb
-          to=https://localhost/_stcore
+          to=https://localhost:10443/_stcore
           test "$($curl --write-out '%{http_code}' -X PUT -F file=@5mb $to/upload_file/a/b)" = 403
           test "$($curl --write-out '%{http_code}' -X PUT -F file=@7mb $to/upload_file/a/b)" = 413
           test "$($curl --write-out '%{http_code}' -X PUT -F file=@5mb $to/other)" = 413
           # The same visitor can't go on sending files.
           for _ in $(seq 8); do last=$($curl --write-out '%{http_code}' --retry 0 -X PUT -F file=@5mb $to/upload_file/a/b); done
           test "$last" = 429
-          curl --insecure --silent --head https://localhost/ | grep -i "content-security-policy: default-src 'self'"
+          curl --insecure --silent --head https://localhost:10443/ | grep -i "content-security-policy: default-src 'self'"
           # ChromaDB, which has no login, is out of the UI's reach.
-          ! docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T ui python -c "import socket; socket.create_connection(('chroma', 8000), 3)" 2> /dev/null
-          curl --insecure --fail --silent https://localhost/privacy | grep "try it as a guest"
+          if docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile agents exec -T ui \
+            python -c "import socket; socket.create_connection(('chroma', 8000), 3)" 2> /dev/null; then exit 1; fi
+          curl --insecure --fail --silent https://localhost:10443/privacy | grep "try it as a guest"
       - if: failure()
         run: docker compose logs --tail 60 gateway rag agents agents-worker ui
