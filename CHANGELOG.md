@@ -72,6 +72,8 @@
 
 ### Changed
 
+- Both evals have results with a hosted model, gpt-oss-120b. Document search answered 32 of 42
+  questions correctly. A single agent did 12 of 12 tasks and the team of agents 7.
 - Amazon Bedrock as a provider, with gpt-oss-120b and gpt-oss-20b in Mumbai. With its key set it
   answers first, and the free plans back it up. `deploy/aws.sh bedrock-key` makes the key and
   saves it on the server. The privacy page names it.
@@ -86,6 +88,7 @@
 
 ### Fixed
 
+- The agents' eval counted "I couldn’t find it" as a failure because of the curly apostrophe.
 - OpenRouter answered with 429 whenever its free Gemma was busy. It now starts with
   Intellect-4 and tries two other free models within the same request.
 - A provider that doesn't answer holds a question for 30 seconds, not 4 minutes. The
