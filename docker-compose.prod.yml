@@ -7,6 +7,13 @@ x-server: &server
   logging:
     driver: json-file
     options: {max-size: 10m, max-file: "3"}  # or the logs fill the disk one day
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 512
+
+# Our own services. They never run as root, so they need none of its powers.
+x-app: &app
+  <<: *server
+  cap_drop: [ALL]
 
 services:
   caddy:
@@ -23,9 +30,12 @@ services:
     depends_on:
       ui: {condition: service_healthy}
     mem_limit: 128m
+    # It reaches the UI and nothing else, so neither does whoever breaks into it.
+    networks: [edge]
 
   ui:
-    <<: *server
+    <<: *app
+    networks: [default, edge]
     environment:
       PUBLIC_URL: https://${SITE_ADDRESS}
       # On the admin's own computer, through SSH. Other ports than the local containers use.
@@ -34,19 +44,22 @@ services:
 
   postgres: *server
   redis: *server
-  gateway: *server
+  gateway: *app
   chroma: *server
   rag:
-    <<: *server
+    <<: *app
     environment:
       # The models are in the image. Without this, each start asks Hugging Face for news, and
       # the site stays down as long as Hugging Face is. Remove it to try a RERANKER_MODEL.
       HF_HUB_OFFLINE: "1"
-  agents: *server
-  agents-worker: *server
+  agents: *app
+  agents-worker: *app
   jaeger: *server
   prometheus: *server
   grafana: *server
+
+networks:
+  edge:
 
 volumes:
   caddy_data:

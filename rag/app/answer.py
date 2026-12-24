@@ -50,7 +50,7 @@ _GPT_OSS_CITATION = re.compile(r"【(\d+(?:\s*,\s*\d+)*)(?:†[^】]*)?】")
 _CITATION = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
 _CITATION_AFTER_STOP = re.compile(r"([.!?])((?:\s*\[\d+(?:\s*,\s*\d+)*\])+)")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(*])")
-_VERDICT = re.compile(r"^\W*(\d+)\W+(SUPPORTED|UNSUPPORTED)\b", re.MULTILINE | re.IGNORECASE)
+_VERDICT = re.compile(r"^[^\w\n]*(\d+)\W+(SUPPORTED|UNSUPPORTED)\b", re.MULTILINE | re.IGNORECASE)
 # Long enough for a full answer. Some models also count their reasoning in this.
 _MAX_TOKENS = 4000
 

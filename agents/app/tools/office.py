@@ -10,11 +10,13 @@ from app.office import Office
 from app.run import Run
 from app.tools.base import Arguments, Tool, ToolError
 
+_LAST_ID = 2**31 - 1  # of an integer in Postgres
+
 Priority = Literal["low", "normal", "high"]
 
 
 class TicketId(Arguments):
-    ticket_id: int = Field(description="For example 1001")
+    ticket_id: int = Field(ge=1, le=_LAST_ID, description="For example 1001")
 
 
 class Recipient(Arguments):
@@ -34,7 +36,7 @@ class NewTicket(Arguments):
 
 
 class RecordChange(Arguments):
-    record_id: int = Field(description="A ticket's number")
+    record_id: int = Field(ge=1, le=_LAST_ID, description="A ticket's number")
     field: Literal["status", "priority"]
     value: Literal["open", "pending", "closed", "low", "normal", "high"]
 

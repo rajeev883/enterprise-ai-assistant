@@ -10,9 +10,11 @@ import streamlit as st
 from app import login
 from app.services import Problem
 
-_IMAGE = re.compile(r"!\[([^\]\n]*)\]\([^)\n]*\)")
-_LINK = re.compile(r"\[([^\]\n]+)\]\([^)\n]*\)")
-_HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.+?)\s*#*$", re.MULTILINE)
+# Each part has a longest length or can end in one place only. Otherwise a text made for it,
+# such as a PDF full of "[", takes minutes to search, and nobody else is served meanwhile.
+_IMAGE = re.compile(r"!\[([^\[\]\n]{0,500})\]\([^()\n]{0,2000}\)")
+_LINK = re.compile(r"\[([^\[\]\n]{1,500})\]\([^()\n]{0,2000}\)")
+_HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+(\S.*)$", re.MULTILINE)
 # Code comes first, so that a list index in it isn't taken for a source.
 _REFERENCE = re.compile(r"`[^`]*`|\[(\d{1,3})\]")
 _SPECIAL = re.compile(r"([\\`*_{}\[\]()#+\-.!|<>~$:])")
@@ -28,7 +30,7 @@ def formatted(text: str) -> str:
     text = _LINK.sub(r"\1", text)
     # What the two patterns didn't match, such as an image with a nested bracket.
     text = text.replace("![", r"!\[").replace("](", r"]\(").replace("]:", r"]\:")
-    text = _HEADING.sub(r"**\1**", text)
+    text = _HEADING.sub(lambda found: f"**{found[1].rstrip().rstrip('#').rstrip()}**", text)
     text = text.replace("$", r"\$")
     return re.sub(r":(?=[a-z])", r"\\:", text)  # Streamlit's own :red[...] and :icons:
 

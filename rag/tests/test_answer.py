@@ -1,6 +1,8 @@
+import time
+
 import pytest
 
-from app.answer import NOT_FOUND, Answer, Answerer, split_claims
+from app.answer import _VERDICT, NOT_FOUND, Answer, Answerer, split_claims
 from app.documents import Chunk
 from app.retrieval import Passage
 
@@ -100,3 +102,9 @@ async def test_document_cannot_close_its_passage_tag() -> None:
 def test_split_claims_handles_citation_styles() -> None:
     claims = split_claims("One is true. [1] Two holds [1, 2]. Costs rose 3.5 times [2][3].")
     assert [claim.cited for claim in claims] == [(1,), (1, 2), (2, 3)]
+
+
+def test_a_reply_made_of_empty_lines_is_read_quickly() -> None:
+    started = time.monotonic()
+    assert _VERDICT.findall("\n" * 100_000 + "1: SUPPORTED") == [("1", "SUPPORTED")]
+    assert time.monotonic() - started < 2

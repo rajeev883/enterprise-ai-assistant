@@ -1,0 +1,37 @@
+# Looks for libraries with known security holes, also in weeks without a change.
+name: Library check
+
+on:
+  pull_request:
+    paths: ["**/requirements*.txt", ".github/workflows/audit.yml"]
+  schedule:
+    - cron: "30 3 * * 1"  # Mondays, 9 AM in India
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [gateway, rag, agents, ui]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install pip-audit==2.10.1
+      - name: Compare the libraries with the list of known holes
+        run: pip-audit $(printf -- '-r %s ' ${{ matrix.service }}/requirements*.txt) -f json -o found.json || true
+      - name: Fail if there is a version without the hole
+        run: |
+          list() { jq -r "[.dependencies[] | . as \$d | .vulns[]? | select(.fix_versions | $1)
+            | \"\(\$d.name) \(\$d.version): \(.id)\(.fix_versions | map(\" fixed in \" + .) | join(\",\"))\"]
+            | unique | .[]" found.json; }
+          # Nothing to do about these but to know them. docs/security.md says what they can reach.
+          list 'length == 0' | sed 's/^/::warning::No fixed version yet: /'
+          list 'length > 0' | sed 's/^/::error::Please update: /' | tee fixable
+          test ! -s fixable

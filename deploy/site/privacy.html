@@ -27,7 +27,7 @@ type is sent to an AI provider to answer it.</p>
 <h2>If you try it as a guest</h2>
 <ul>
   <li>You need no account, and we don't ask who you are.</li>
-  <li>Guests can ask only a few questions a day. To count them, we store a scrambled form (a
+  <li>Guests can ask only a few questions and upload a few PDFs a day. To count them, we store a scrambled form (a
   keyed hash) of your network address, and delete it after 24 hours.</li>
   <li>We don't save your questions or the answers, unless you rate an answer. They are gone when
   you close or reload the page.</li>
@@ -67,6 +67,8 @@ your own document, only the thumb and the time are saved.</p>
   assistant remembers about you, under your account number. The emails that agents send here are
   only simulated. You can delete what it remembers on the Memory page. The rest stays until you
   ask us to delete it, or until this demo ends.</li>
+  <li>To keep the daily limit, we count your questions under a scrambled form of your account
+  number, and delete the count after 24 hours.</li>
   <li>We don't use details from your Google account to train AI models, and don't pass them to AI
   providers.</li>
 </ul>
@@ -88,6 +90,8 @@ providers:</p>
 anybody else, unless the law requires it.</p>
 
 <h2>Technical records</h2>
+<p>To protect the site from overload, its memory holds your network address and how often you used
+the site, for a short time. That is never written to a disk.</p>
 <p>We record when a question was asked, how long the answer took, which AI model wrote it and what
 it cost, without your question or your name. If something breaks, an error record can contain
 your network address or part of an error message. Old error records are overwritten by new

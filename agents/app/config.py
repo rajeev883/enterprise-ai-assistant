@@ -17,6 +17,9 @@ class Limits:
 
 @dataclass(frozen=True)
 class Settings:
+    # For one person, if there is a login. 0 is no limit.
+    tasks_per_day: int = 20
+    tasks_at_once: int = 3
     gateway_url: str = "http://localhost:8000/v1"
     gateway_api_key: str = ""
     # Shared with the UI, which signs who is asking with it. Empty means one demo user.
@@ -63,6 +66,8 @@ class Settings:
                 if entry.strip()
             ),
             patience_seconds=float(text("PATIENCE_SECONDS", str(cls.patience_seconds))),
+            tasks_per_day=int(text("TASKS_PER_DAY", str(cls.tasks_per_day))),
+            tasks_at_once=int(text("TASKS_AT_ONCE", str(cls.tasks_at_once))),
             limits=Limits(
                 supervisor_turns=int(text("MAX_SUPERVISOR_TURNS", str(limits.supervisor_turns))),
                 tool_calls=int(text("MAX_TOOL_CALLS", str(limits.tool_calls))),

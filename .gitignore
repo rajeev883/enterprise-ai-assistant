@@ -12,3 +12,5 @@ __pycache__/
 # Eval results
 agents/data/
 *.rdb
+*.whl
+*.pem

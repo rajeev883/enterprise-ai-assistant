@@ -117,7 +117,7 @@ def as_data(name: str, content: Any) -> str:
     """Mark text that didn't come from the user as data. It can't close the tag early
     and pose as the prompt around it."""
     text = content if isinstance(content, str) else json.dumps(content, ensure_ascii=False)
-    text = re.sub(r"<(?=\s*/?\s*data)", "(", text, flags=re.IGNORECASE)
+    text = re.sub(r"<(?=[\s/]*data)", "(", text, flags=re.IGNORECASE)
     return f'<data from="{name}">\n{text}\n</data>'
 
 

@@ -317,7 +317,7 @@ def explain(detail: str, status: int | None = None, retry_after: str | None = No
             status=status,
             for_admin=True,
         )
-    if "daily limit for pdfs" in text:
+    if "daily limit for pdfs" in text or "limit for tasks is reached" in text:
         return Problem(detail, status=status)
     if status == 429 or "http 429" in text or "rate limit" in text:
         return Problem(
@@ -342,6 +342,14 @@ def explain(detail: str, status: int | None = None, retry_after: str | None = No
             detail=detail,
             status=status,
             for_admin=True,
+        )
+    if "llm gateway:" in text:
+        # What a provider answered can name the account, which is nobody else's business.
+        return Problem(
+            "The AI model couldn't answer this",
+            "Try again, or ask in other words.",
+            detail=detail,
+            status=status,
         )
     # Errors about what the person typed are short and clear enough as they are.
     return Problem(detail, status=status)

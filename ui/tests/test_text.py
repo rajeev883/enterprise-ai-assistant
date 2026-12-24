@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from app import services
@@ -97,3 +99,20 @@ def test_steps_survive_what_a_model_may_write():
     assert len(found) == 5
     assert r"Not \*ok\*" in found[2].text
     assert "Out of tokens" in found[3].text
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["![" * 50_000, "[" * 100_000, "[a](" * 25_000, "# a" + " " * 100_000 + "b", "# " * 50_000],
+)
+def test_no_text_can_keep_the_site_busy(text):
+    """One slow text would hold up everyone, because all pages share one process."""
+    started = time.monotonic()
+    formatted(text)
+    assert time.monotonic() - started < 2
+
+
+def test_what_a_provider_said_is_only_for_the_admin():
+    problem = services.explain("LLM gateway: groq returned HTTP 400: organization org_123", 502)
+    assert "org_123" not in problem.title + problem.advice
+    assert "org_123" in problem.detail
