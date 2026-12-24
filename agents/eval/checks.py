@@ -73,4 +73,5 @@ def failures(task: dict[str, Any], output: dict[str, Any], office: MemoryOffice)
 
 def _missing(what: str, patterns: list[str], text: str) -> list[str]:
     flags = re.IGNORECASE | re.DOTALL
+    text = text.replace("’", "'")  # hosted models write couldn’t, the patterns couldn't
     return [f"{what} lacks {p}" for p in patterns if not re.search(p, text, flags)]
