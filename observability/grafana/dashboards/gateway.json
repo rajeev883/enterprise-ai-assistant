@@ -506,6 +506,21 @@
           {
             "matcher": {
               "id": "byName",
+              "options": "bedrock"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#4b1d8f"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
               "options": "cloudflare"
             },
             "properties": [
@@ -1271,6 +1286,21 @@
                 "value": {
                   "mode": "fixed",
                   "fixedColor": "#9887ef"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "bedrock"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#4b1d8f"
                 }
               }
             ]

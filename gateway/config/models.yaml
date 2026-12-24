@@ -59,6 +59,16 @@ providers:
     base_url: https://api.groq.com/openai/v1
     api_key_env: GROQ_API_KEY
     timeout_seconds: 30
+  # Amazon Bedrock, through its OpenAI-compatible address. Paid per token, also from an
+  # account's free credit. This address has no limit on requests per minute, only on tokens.
+  # It is the one in Mumbai: set BEDROCK_BASE_URL for another region.
+  bedrock:
+    type: openai
+    base_url: https://bedrock-mantle.ap-south-1.api.aws/v1
+    base_url_env: BEDROCK_BASE_URL
+    api_key_env: BEDROCK_API_KEY
+    timeout_seconds: 30
+    default_max_tokens: 4000  # unset, the model's maximum counts against the quota
   # Cloudflare Workers AI. Free: 10,000 "neurons" a day, about 200,000 tokens.
   cloudflare:
     type: openai
@@ -122,6 +132,9 @@ aliases:
     - provider: anthropic
       model: claude-opus-5-6
       extra_body: {output_config: {effort: medium}}
+    # Paid but cheap, fast and without a daily limit, so it comes before the free plans.
+    - provider: bedrock
+      model: openai.gpt-oss-120b
     - provider: gemini
       model: gemini-3.8-flash
     - provider: groq
@@ -152,7 +165,10 @@ aliases:
     - provider: anthropic
       model: claude-haiku-5-5
       extra_body: {thinking: {type: disabled}}
-    # These come before Gemini here because they cost far less per token.
+    - provider: bedrock
+      model: openai.gpt-oss-20b
+      extra_body: {reasoning_effort: low}
+    # Gemini comes after these here because it costs far more per token.
     - provider: groq
       model: openai/gpt-oss-20b
       extra_body: {reasoning_effort: low}
@@ -180,7 +196,7 @@ aliases:
   # For text that people didn't agree to share: their own PDFs, and what guests type.
   # Only providers whose terms rule out training on API data. So no free Gemini, which
   # also has people read some requests, and no OpenRouter, NVIDIA or Mistral.
-  # Checked on 2026-12-23. Check the terms before you add one.
+  # Checked on 2026-12-23, Bedrock on 2026-12-24. Check the terms before you add one.
   private-smart:
     - provider: openai
       model: gpt-6.2-sol
@@ -189,6 +205,8 @@ aliases:
     - provider: anthropic
       model: claude-opus-5-6
       extra_body: {output_config: {effort: medium}}
+    - provider: bedrock
+      model: openai.gpt-oss-120b
     - provider: groq
       model: openai/gpt-oss-120b
     - provider: cloudflare
@@ -202,6 +220,9 @@ aliases:
     - provider: anthropic
       model: claude-haiku-5-5
       extra_body: {thinking: {type: disabled}}
+    - provider: bedrock
+      model: openai.gpt-oss-20b
+      extra_body: {reasoning_effort: low}
     - provider: groq
       model: openai/gpt-oss-20b
       extra_body: {reasoning_effort: low}
@@ -227,6 +248,9 @@ prices_per_1m_usd:
   groq:
     openai/gpt-oss-120b: {input: 0.33, output: 0.71}
     openai/gpt-oss-20b: {input: 0.17, output: 0.36}
+  bedrock:  # Mumbai, from AWS's price list on 2026-12-24
+    openai.gpt-oss-120b: {input: 0.18, output: 0.71}
+    openai.gpt-oss-20b: {input: 0.08, output: 0.35}
   # The five below were checked on 2026-12-23.
   cloudflare:
     "@cf/openai/gpt-oss-120b": {input: 0.35, output: 0.75}

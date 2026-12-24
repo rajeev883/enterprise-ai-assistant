@@ -138,7 +138,7 @@ More reasons and trade-offs: [gateway](docs/gateway-design.md), [document search
 - **Everyone sees all documents.** A real company needs permissions for each document.
 - **Each question stands alone.** The chat doesn't use earlier questions.
 - **The evals are small.** One question is worth 2.4 points, and Claude wrote the questions.
-- **Not every provider is tested for real.** OpenAI, Anthropic, Cloudflare, OpenRouter,
+- **Not every provider is tested for real.** OpenAI, Anthropic, Amazon Bedrock, Cloudflare, OpenRouter,
   NVIDIA, Cerebras and Mistral pass tests against fake servers. Gemini, Groq and Ollama have answered real requests.
 
 What comes next: rewriting vague questions before the search, the likely fix for most of

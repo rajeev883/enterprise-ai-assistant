@@ -13,7 +13,7 @@ def test_private_text_only_goes_to_providers_that_do_not_train_on_it():
     used = {
         target.provider for name in ("private-smart", "private-cheap") for target in aliases[name]
     }
-    assert used == {"openai", "anthropic", "groq", "cloudflare", "ollama"}
+    assert used == {"openai", "anthropic", "bedrock", "groq", "cloudflare", "ollama"}
 
 
 @pytest.mark.parametrize(

@@ -216,6 +216,14 @@ async def test_chain_leaves_out_unconfigured_providers(redis, env, expected):
     assert [r.provider.name for r in shipped(redis, env).chain("smart")] == expected
 
 
+@pytest.mark.parametrize("alias", ["smart", "cheap", "private-smart", "private-cheap"])
+async def test_bedrock_comes_before_the_limited_free_plans(redis, alias):
+    env = {"BEDROCK_API_KEY": "k", "GEMINI_API_KEY": "k", "GROQ_API_KEY": "k"}
+    names = [r.provider.name for r in shipped(redis, env).chain(alias)]
+    assert names[0] == "bedrock"
+    assert "groq" in names
+
+
 @pytest.mark.parametrize("key", ["GEMINI_API_KEY", "GROQ_API_KEY"])
 async def test_compatible_apis_reuse_the_openai_adapter(redis, key):
     chain = shipped(redis, {key: "k"}).chain("cheap")
@@ -266,6 +274,11 @@ async def test_groq_request(redis):
 @pytest.mark.parametrize(
     ("env", "url", "expected"),
     [
+        (
+            {"BEDROCK_API_KEY": "k"},
+            "https://bedrock-mantle.ap-south-1.api.aws/v1/chat/completions",
+            {"model": "openai.gpt-oss-120b", "max_completion_tokens": 4000},
+        ),
         (
             {"CLOUDFLARE_API_TOKEN": "k", "CLOUDFLARE_ACCOUNT_ID": "abc"},
             "https://api.cloudflare.com/client/v4/accounts/abc/ai/v1/chat/completions",

@@ -72,6 +72,9 @@
 
 ### Changed
 
+- Amazon Bedrock as a provider, with gpt-oss-120b and gpt-oss-20b in Mumbai. With its key set it
+  answers first, and the free plans back it up. `deploy/aws.sh bedrock-key` makes the key and
+  saves it on the server. The privacy page names it.
 - The gateway, document search and the agents write their logs as JSON, with the id of
   the trace that a line belongs to.
 - `GET /memory` returns each note with its id, so that it can be deleted.

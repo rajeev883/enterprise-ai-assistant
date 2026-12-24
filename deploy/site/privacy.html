@@ -38,8 +38,9 @@ type is sent to an AI provider to answer it.</p>
   person who runs this site could technically read the text in the database.</li>
   <li>All of it is deleted after 24 hours, or at once when you press Delete. If you are a guest and
   reload the page, you can no longer reach your PDF, and it is deleted after the 24 hours.</li>
-  <li>When you ask about your PDF, your question and the matching parts of the text go to Groq or
-  Cloudflare, also if you are signed in. We don't save the questions or the answers.</li>
+  <li>When you ask about your PDF, your question and the matching parts of the text go to Amazon
+  Bedrock, Groq or Cloudflare, also if you are signed in. We don't save the questions or the
+  answers.</li>
   <li>To keep the daily limits, we count uploads and questions per account number, or per random
   number for guests. These counts are deleted within three days.</li>
 </ul>
@@ -71,13 +72,14 @@ your own document, only the thumb and the time are saved.</p>
 <p>Questions and tasks, with matching parts of the documents, go to one of these AI
 providers:</p>
 <ul>
-  <li><strong>Guests' questions, and everything about an uploaded PDF,</strong> go only to Groq or Cloudflare. Their terms say that they
-  don't train AI models on them. If something goes wrong or they suspect misuse, Groq may keep a
-  question for up to 30 days.</li>
-  <li><strong>Questions and tasks of people who are signed in</strong>, except about their own PDF, can also go to free plans of
-  Google Gemini and OpenRouter. OpenRouter passes them to the company that runs the AI model. These
-  companies may keep what you type and use it to improve their products or train AI models, and at
-  Google, people may read it.</li>
+  <li><strong>Guests' questions, and everything about an uploaded PDF,</strong> go only to
+  Amazon Bedrock, Groq or Cloudflare. They say that they don't train AI models on them. If
+  something goes wrong or they suspect misuse, Groq may keep a question for up to 30 days.</li>
+  <li><strong>Questions and tasks of people who are signed in</strong>, except about their own PDF,
+  usually go to Amazon Bedrock too, but can also go to free plans of Google Gemini and OpenRouter.
+  OpenRouter passes them to the company that runs the AI model. With these free plans, the
+  companies may keep what you type and use it to improve their products or train AI models, and
+  at Google, people may read it.</li>
 </ul>
 <p>The website runs on a server of Amazon Web Services in Mumbai, India. We share nothing with
 anybody else, unless the law requires it.</p>
@@ -97,6 +99,6 @@ Don't put private details in a public message there.{{end}}
 You can also remove this site from your Google account at
 <a href="https://myaccount.google.com/connections">myaccount.google.com/connections</a>.</p>
 <p>This demo isn't meant for anyone under 18.</p>
-<p>Last changed on 23 December 2026.</p>
+<p>Last changed on 24 December 2026.</p>
 </body>
 </html>
