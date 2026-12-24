@@ -4,6 +4,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY .streamlit ./.streamlit
+COPY static ./static
+COPY assets ./assets
 COPY app ./app
 COPY main.py .
 RUN useradd --system ui

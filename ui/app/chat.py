@@ -6,13 +6,14 @@ from typing import Any
 import streamlit as st
 from streamlit.delta_generator import DeltaGenerator
 
-from app import details, guests, login, services
+from app import details, guests, login, services, tasks
 from app.run_view import show_run
 from app.services import Problem
 from app.text import formatted, plain, show_answer, show_problem
 
 ASK = "Ask the documents"
 DO = "Give the agents a task"
+_TITLE = {ASK: "What would you like to know?", DO: "What should the agents do?"}
 _PLACEHOLDER = {ASK: "Ask a question", DO: "Describe the task"}
 _EXAMPLES = {
     ASK: [
@@ -42,14 +43,21 @@ Message = dict[str, Any]
 def page() -> None:
     messages: list[Message] = st.session_state.setdefault("messages", [])
     with st.bottom:
-        mode = _guest_mode() if login.is_guest() else _choose_mode()
+        with st.container(
+            horizontal=True,
+            horizontal_alignment="distribute",
+            vertical_alignment="center",
+            wrap=False,
+        ):
+            mode = _guest_mode() if login.is_guest() else _choose_mode()
+            # Down here it stays in reach, however long the chat is.
+            icon = ":material/add_comment:"
+            if messages and st.button("New chat", icon=icon, type="tertiary", key="new-chat"):
+                messages.clear()
+                st.rerun()
         typed = st.chat_input(_PLACEHOLDER[mode], max_chars=2000)
 
-    if messages:
-        if st.button("New chat", icon=":material/add_comment:"):
-            messages.clear()
-            st.rerun()
-    else:
+    if not messages:
         typed = _welcome(mode) or typed
     _waiting_elsewhere(messages)
 
@@ -94,7 +102,7 @@ def bubble(role: str) -> DeltaGenerator:
 
 
 def _welcome(mode: str) -> str | None:
-    st.title("Company assistant")
+    st.title(_TITLE[mode], anchor=False)
     st.markdown(_ABOUT[mode])
     if mode == ASK:
         try:
@@ -130,8 +138,10 @@ def _more_examples(messages: list[Message]) -> str | None:
 
 
 def _example_buttons(examples: list[str]) -> str | None:
-    with st.container(horizontal=True):
-        pressed = [example for example in examples if st.button(example, key=example)]
+    with st.grid(2, min_column_width=240, key="examples"):
+        pressed = [
+            example for example in examples if st.button(example, key=example, width="stretch")
+        ]
     return pressed[0] if pressed else None
 
 
@@ -146,7 +156,10 @@ def _waiting_elsewhere(messages: list[Message]) -> None:
         return  # without the agents, questions still work
     if count:
         text = "1 task needs" if count == 1 else f"{count} tasks need"
-        st.info(f"{text} your decision. Open the Tasks page.", icon=":material/approval:")
+        with st.container(border=True, horizontal=True, vertical_alignment="center", wrap=False):
+            st.markdown(f":material/approval: **{text} your decision**", width="stretch")
+            if st.button("Open Tasks"):
+                st.switch_page(st.Page(tasks.page, url_path="tasks"))
 
 
 def _show(message: Message) -> bool:
@@ -171,7 +184,8 @@ def show_checked(answer: dict[str, Any], question: str) -> None:
             "support every part of the first draft."
         )
     if answer["removed"]:
-        with st.expander("Left out, because no source supports it", icon=":material/block:"):
+        label = "Left out, because no source supports it"
+        with st.expander(label, icon=":material/block:", type="compact"):
             for sentence in answer["removed"]:
                 st.markdown(formatted(sentence))
     details.show(answer)

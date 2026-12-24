@@ -2,9 +2,10 @@
 
 import streamlit as st
 
-from app import admin, chat, login, memory, status, tasks, uploads
+from app import admin, chat, front, login, memory, status, tasks, uploads
 
-st.set_page_config(page_title="Company assistant", page_icon=":material/forum:")
+st.set_page_config(page_title="Company assistant", page_icon="assets/icon.svg")
+front.style()
 
 if login.enter():
     pages = [

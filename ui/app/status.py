@@ -15,12 +15,13 @@ from app.services import Problem
 from app.text import dollars, formatted, plain, provider_name, seconds, show_problem
 
 _PERIODS = {"24 hours": 1, "7 days": 7, "30 days": 30}
-_COLORS = {"Successful": "#257de0", "Failed": "#dc3c3d"}
+_COLORS = {"Successful": "#4a6dff", "Failed": "#dc3c3d"}
 
 
 def page() -> None:
     if not login.is_admin():
         return
+    st.set_page_config(layout="wide")
     st.title("System status")
     _services()
     with st.container(horizontal=True, vertical_alignment="center"):

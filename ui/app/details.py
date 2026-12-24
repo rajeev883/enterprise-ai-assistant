@@ -17,7 +17,7 @@ def show(answer: Answer) -> None:
     details = answer.get("details")
     if not details:
         return
-    with st.expander("How this answer was made", icon=":material/account_tree:"):
+    with st.expander("How this answer was made", icon=":material/account_tree:", type="compact"):
         for number, step in enumerate(_steps(answer, details), start=1):
             st.markdown(f"{number}. {step}")
         cost = sum(call["cost_usd"] for call in details["calls"])

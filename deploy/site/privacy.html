@@ -5,10 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Privacy – Company assistant</title>
 <style>
+  /* The same look as the assistant, whose container serves the font. */
+  @font-face { font-family: "Hanken Grotesk"; src: url("/app/static/hanken-grotesk-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
   :root { color-scheme: light dark; }
-  body { font: 1.05rem/1.6 system-ui, sans-serif; max-width: 42rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
-  h1 { line-height: 1.2; }
-  h2 { font-size: 1.2rem; margin-top: 2.2rem; }
+  body { font: 1.05rem/1.6 "Hanken Grotesk", system-ui, sans-serif; max-width: 42rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; background: light-dark(#fff, #12141a); color: light-dark(#12151c, #f1f2f4); }
+  a { color: light-dark(#1f4bff, #8ea4ff); }
+  h1 { font-size: 2.4rem; font-weight: 650; letter-spacing: -.02em; line-height: 1.1; }
+  h2 { font-size: 1.25rem; font-weight: 650; margin-top: 2.2rem; }
   li { margin: .4rem 0; }
 </style>
 </head>

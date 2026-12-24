@@ -43,7 +43,7 @@ memory is tight for both.
 
 ### Clip 2: a task with an approval
 
-1. Click **New chat**, then choose **Give the agents a task**.
+1. Click **New chat** above the message box, then choose **Give the agents a task**.
 2. Click the example **Read ticket 1001 and send Dana a short reply…**
 3. Let the steps appear. On a free plan this can take a few minutes. Keep recording.
 4. When **Send this email?** appears, wait three seconds, then click **Approve and send**.
