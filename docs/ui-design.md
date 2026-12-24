@@ -151,6 +151,16 @@ averages, because one slow request would hide how fast the others were.
 port. A larger system would give the services identities of their own, so that being on the
 internal network isn't enough.
 
+## Live charts, without opening Grafana
+
+The Admin page draws a few charts itself. The UI's server asks Prometheus over the internal
+network, with queries that are fixed in the code, so nothing new is open to the internet.
+Putting Grafana behind a proxy with the Google login would show more, but one mistake there
+would open every dashboard. For the full dashboards there are links that work through SSH.
+
+Prometheus estimates counts between its samples. That is good enough to see what is happening
+now. The Status page reads the exact log.
+
 ## Every answer shows its work
 
 People trust an answer more if they can check it. The section under each answer lists what the

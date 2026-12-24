@@ -7,7 +7,7 @@ import time
 import pytest
 from conftest import press, shown
 
-from app import services
+from app import live, services
 
 pytestmark = pytest.mark.skipif(not os.environ.get("E2E"), reason="needs all services")
 
@@ -30,6 +30,10 @@ def test_from_question_to_sent_email(open_page):
     until(app, "Send this email?")
     press(app, "Approve and send")
     until(app, "I sent Dana an email")
+
+    # CI has Prometheus too. It refuses a query that isn't valid.
+    for lines in (*live._COUNTS.values(), live._TIMES):
+        live._rows(lines, int(time.time()) - 3600, int(time.time()), 120)
 
     tasks = open_page("tasks")
     assert "Done" in shown(tasks)

@@ -3,10 +3,11 @@
 import os
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import urlsplit
 
 import streamlit as st
 
-from app import login, services
+from app import live, login, services
 from app.services import Admin, Problem
 from app.text import day, plain, show_problem
 
@@ -20,6 +21,7 @@ _JAEGER_CHECK = os.environ.get("JAEGER_INTERNAL_URL") or JAEGER_URL
 
 
 def page() -> None:
+    st.set_page_config(layout="wide")
     st.title("Admin")
     key = st.session_state.get("admin_key")
     if not key:
@@ -40,7 +42,7 @@ def page() -> None:
     for team in teams:
         _team(admin, team)
     _create_team(admin, first=not teams)
-    _dashboard()
+    _charts()
 
 
 def _sign_in() -> None:
@@ -198,18 +200,33 @@ def _do(action: Callable[[], None], done: str = "") -> None:
     st.rerun()
 
 
-def _dashboard() -> None:
+def _charts() -> None:
     st.subheader("Charts")
-    if services.is_up(f"{_GRAFANA_CHECK}/api/health"):
-        if not login.settings.is_local:
-            st.markdown(
-                "Grafana and the traces aren't open to the internet. The guide in "
-                "`deploy/README.md` shows how to open them from your own computer."
-            )
-            return
+    live.show()
+    if not services.is_up(f"{_GRAFANA_CHECK}/api/health"):
+        return
+    st.markdown("**More detail in Grafana, and single requests as traces**")
+    if not login.settings.is_local:
+        _tunnel()
+    with st.container(horizontal=True):
         st.link_button("Open the Grafana dashboards", GRAFANA_URL, icon=":material/monitoring:")
         if services.is_up(_JAEGER_CHECK):
             st.link_button("Open the traces", JAEGER_URL, icon=":material/timeline:")
-        return
-    st.markdown("Grafana isn't running. It needs about 500 MB of memory. To start it:")
-    st.code("docker compose --profile gateway --profile observability up -d --wait", language=None)
+
+
+def _tunnel() -> None:
+    """On a public site the links lead to the admin's own computer, where SSH passes them on.
+    Neither tool has a login, so the internet must not reach them."""
+    st.markdown(
+        "Both have no login, so they aren't open to the internet. The buttons work on your own "
+        "computer while this command runs. Start it in PowerShell, in the folder that has "
+        "`assistant-key.pem`, and leave the window open:"
+    )
+    grafana, jaeger = urlsplit(GRAFANA_URL).port, urlsplit(JAEGER_URL).port
+    host = urlsplit(login.settings.public_url).hostname
+    st.code(
+        f"ssh -i assistant-key.pem -L {grafana}:localhost:3000 -L {jaeger}:localhost:16686 "
+        f"ubuntu@{host}",
+        language=None,
+        wrap_lines=True,
+    )

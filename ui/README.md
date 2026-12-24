@@ -10,7 +10,7 @@ its own: it only calls the other services.
 | Tasks | Every earlier task, its result, and all that was recorded about it |
 | Memory | What the assistant remembers about you, with a delete button for each item |
 | Status | Which services run, requests to the AI models, success rate, speed, cost, who answered, and ratings. For admins only |
-| Admin | Teams, keys, budgets, usage, and a link to Grafana |
+| Admin | Teams, keys, budgets, usage, live charts, and links to Grafana and the traces |
 
 ![Approval card](../docs/images/ui-approval.png)
 
@@ -89,6 +89,7 @@ What was done as `demo` stays with `demo`. Each person starts with no tasks and 
 | `GRAFANA_URL` | `http://localhost:3000` | Where the browser finds Grafana |
 | `GRAFANA_INTERNAL_URL` | the same | Where the UI checks if Grafana runs |
 | `JAEGER_URL`, `JAEGER_INTERNAL_URL` | `http://localhost:16686` | The same for Jaeger |
+| `PROMETHEUS_INTERNAL_URL` | `http://localhost:9090` | Where the UI gets the numbers for the live charts |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | none | Where traces go. Without it, there are none |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | none | Turn on the login, as described above |
 | `AUTH_SECRET` | none | Signs the login cookie and the tokens for the agent service |

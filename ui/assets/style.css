@@ -38,8 +38,10 @@
 .st-key-task-list button { min-height: 2.75rem; padding: .5rem .75rem; }
 .st-key-task-list button[kind="tertiary"]:hover { background: var(--soft); }
 
-/* On a phone there is only room for its icon. Screen readers still get the name. */
-@media (max-width: 480px) { .st-key-new-chat p { font-size: 0; } }
+/* Long questions in the menu wrap on a phone. */
+[data-testid="stMenuButtonBody"] { max-width: calc(100vw - 1rem); }
+[data-testid="stMenuButtonBody"] [role="menuitem"] { height: auto; padding-block: .35rem; }
+[data-testid="stMenuButtonBody"] [role="menuitem"] * { white-space: normal; }
 
 /* The front page. */
 .st-key-front { padding-top: clamp(0rem, 4vh, 3rem); }
