@@ -44,6 +44,7 @@ class Settings:
     metadata_url: str
     guest_questions: int  # a day for each guest; 0 lets no guests in
     guest_questions_total: int  # a day for all guests together
+    person_questions: int  # a day for each person who signed in; 0 is no limit
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "Settings":
@@ -68,6 +69,7 @@ class Settings:
             metadata_url=text("OIDC_METADATA_URL", GOOGLE),
             guest_questions=number("GUEST_QUESTIONS", 0),
             guest_questions_total=number("GUEST_QUESTIONS_TOTAL", 30),
+            person_questions=number("PERSON_QUESTIONS", 100),
         )
 
     @property
@@ -93,6 +95,8 @@ class Settings:
             found.append("GUEST_QUESTIONS has to be a whole number.")
         if self.guest_questions_total < 0:
             found.append("GUEST_QUESTIONS_TOTAL has to be a whole number.")
+        if self.person_questions < 0:
+            found.append("PERSON_QUESTIONS has to be a whole number.")
         if (self.on or self.secret) and len(self.secret) < _MIN_SECRET:
             found.append(f"AUTH_SECRET needs at least {_MIN_SECRET} characters.")
         return found

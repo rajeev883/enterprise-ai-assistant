@@ -25,7 +25,7 @@ def auth_section(settings: login.Settings) -> str:
 
 
 def command(settings: login.Settings, options: list[str]) -> list[str]:
-    parts = [sys.executable, "-m", "streamlit", "run", "main.py", *options]
+    parts = [sys.executable, "-m", "streamlit", "run", "serve.py", *options]
     if settings.on and not settings.problems():
         # mkstemp makes a file that only this user can read.
         handle, path = tempfile.mkstemp(suffix=".toml")

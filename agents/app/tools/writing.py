@@ -8,7 +8,7 @@ from pydantic import Field
 from app.run import Run
 from app.tools.base import Arguments, Tool
 
-_CITATIONS = re.compile(r"\s*\[\d+(?:\s*,\s*\d+)*\]")
+_CITATIONS = re.compile(r"(?<!\s)\s*\[\d+(?:\s*,\s*\d+)*\]")
 _PLACEHOLDER = re.compile(
     r"\[(?:your|my|name|company|insert|date|title|contact|customer|recipient)\b[^\]]*\]",
     re.IGNORECASE,

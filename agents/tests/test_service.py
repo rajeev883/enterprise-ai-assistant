@@ -1,5 +1,6 @@
 """Whole runs against a real Postgres: API, checkpoints, approvals and audit trail."""
 
+import asyncio
 import time
 from uuid import UUID
 
@@ -63,7 +64,7 @@ class Service:
 async def service(database_url, search):
     notes = FakeNotes()
     service = Service(database_url, search, notes)
-    app = create_app(service.settings, service.enqueue, notes)
+    app = service.app = create_app(service.settings, service.enqueue, notes)
     async with (
         app.router.lifespan_context(app),
         httpx.AsyncClient(
@@ -292,3 +293,42 @@ async def test_seeded_tickets_can_be_read(service):
     run = await service.get(f"/runs/{run_id}")
     lookup = next(s for s in run["steps"] if s["payload"].get("tool") == "ticket_lookup")
     assert lookup["payload"]["result"]["requester"] == "lee@example.com"
+
+
+# --- one person's share ---
+
+
+async def test_one_person_cant_fill_the_queue_or_use_up_the_day(service):
+    service.app.state.shares = (4, 2)
+    statuses = [
+        (await service.api.post("/runs", json={"message": "Hi"})).status_code for _ in "123"
+    ]
+    assert statuses == [202, 202, 429]
+    # Somebody else isn't held up.
+    other = await service.api.post("/runs", json={"message": "Hi"}, headers=signed_in("other"))
+    assert other.status_code == 202
+    await service.sql("UPDATE runs SET status = 'completed'")
+    for expected in (202, 202, 429):
+        await service.sql("UPDATE runs SET status = 'completed'")
+        reply = await service.api.post("/runs", json={"message": "Hi"})
+        assert reply.status_code == expected
+    assert "daily limit for tasks" in reply.json()["detail"]
+    await service.sql("UPDATE runs SET created_at = now() - interval '25 hours'")
+    await service.start()
+
+
+async def test_two_requests_at_once_cant_both_take_the_last_place(service):
+    service.app.state.shares = (0, 1)
+    sent = [service.api.post("/runs", json={"message": "Hi"}) for _ in range(4)]
+    replies = await asyncio.gather(*sent)
+    assert sorted(reply.status_code for reply in replies) == [202, 429, 429, 429]
+
+
+async def test_values_that_postgres_cant_store_are_refused(service):
+    reply = await service.api.post("/runs", json={"message": "Hi\0"})
+    assert reply.status_code == 422
+    huge = calls(("research", {"questions": ["Ticket?"]}))
+    lookup = calls(("ticket_lookup", {"ticket_id": 10**20}))
+    await service.start()
+    done = calls(("finish", {"answer": "There is no such ticket."}))
+    assert await service.work(huge, lookup, says("No."), done, says("nothing")) == "completed"

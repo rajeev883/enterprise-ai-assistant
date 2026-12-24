@@ -67,7 +67,10 @@ class Overrides:
 
 class Question(BaseModel):
     question: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=3, max_length=2000)
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=3, max_length=2000, pattern=r"^[^\x00]*$"
+        ),
     ]
     private: bool = Field(
         default=False, description="Use only AI providers that don't train on what they get"

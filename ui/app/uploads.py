@@ -91,6 +91,7 @@ def _uploader(own: dict[str, Any]) -> None:
     st.session_state.pop("pdf_problem", None)
     with st.spinner("Reading your PDF. A long one takes up to a minute."):
         try:
+            guests.upload()
             added = services.add_upload(file.name, file.getvalue())
             st.session_state["pdf_chosen"] = added["id"]
         except Problem as problem:

@@ -166,6 +166,8 @@ install_docker
 fill_in_env
 check_name
 say "Building and starting (10 to 20 minutes the first time)"
+# Security updates of the databases and of Caddy. Without this, the first version stays.
+docker compose pull --quiet --ignore-buildable || echo "Couldn't look for newer versions. Going on."
 docker compose up -d --build --wait gateway
 make_team
 docker compose up -d --build --wait

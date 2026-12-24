@@ -20,10 +20,13 @@ _KEEP = "interval '90 days'"
 _LATEST = 20
 
 
+_STORABLE = r"^[^\x00]*$"  # Postgres can't store a zero byte
+
+
 class RatingIn(BaseModel):
     helpful: bool
-    question: Annotated[str, StringConstraints(max_length=2000)] | None = None
-    answer: Annotated[str, StringConstraints(max_length=20_000)] | None = None
+    question: Annotated[str, StringConstraints(max_length=2000, pattern=_STORABLE)] | None = None
+    answer: Annotated[str, StringConstraints(max_length=20_000, pattern=_STORABLE)] | None = None
 
 
 class RatingOut(RatingIn):

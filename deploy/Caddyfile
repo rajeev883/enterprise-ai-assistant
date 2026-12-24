@@ -1,3 +1,16 @@
+{
+	servers {
+		# Nobody may keep connections busy by sending a request very slowly. A PDF of 5 MB
+		# still has 2 minutes. Open pages aren't affected: they are websockets.
+		timeouts {
+			read_header 10s
+			read_body 2m
+			idle 2m
+		}
+		max_header_size 32KB
+	}
+}
+
 # Caddy gets the HTTPS certificate for this name by itself, and renews it.
 {$SITE_ADDRESS} {
 	# Streamlit's own metrics are for the operator only.
@@ -19,6 +32,11 @@
 		X-Content-Type-Options nosniff
 		X-Frame-Options SAMEORIGIN
 		Referrer-Policy strict-origin-when-cross-origin
+		# If a text from a document or a model ever got past the UI's own checks, the browser
+		# still wouldn't load anything from another site, which could carry data out.
+		# Streamlit and its charts need the "unsafe" parts.
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
 		-Server
 	}
 	# Plain HTML, so that it can be read without JavaScript and without signing in.
@@ -29,6 +47,10 @@
 		file_server
 	}
 	handle {
-		reverse_proxy ui:8501
+		reverse_proxy ui:8501 {
+			# Streamlit's cookies, such as the one that keeps people signed in, only ever
+			# travel over HTTPS.
+			header_down Set-Cookie "(.+)" "$1; Secure"
+		}
 	}
 }

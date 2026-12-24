@@ -91,8 +91,19 @@
 - `deploy/setup.sh` no longer prints the Admin key at the end of each run, but says how to see
   it. Its output is easily passed on when asking for help.
 
+- Protection of the public site after a security check. One visitor can no longer fill the UI's
+  memory with files or open pages, a person has a daily share of questions and tasks, and a guest
+  gets no new PDF uploads by reloading. The browser loads nothing from other sites. ChromaDB is
+  cut off from the internet, containers run with fewer rights, and the gateway doesn't get
+  secrets that it doesn't need. A weekly check looks for libraries with known holes. What
+  was checked and what is left is in `docs/security.md`.
+
 ### Fixed
 
+- A text made of thousands of brackets or spaces could keep the UI busy for minutes for everyone.
+- An error of an AI provider was shown to visitors as it came, which could name the account.
+- A task with a zero byte or a huge ticket number ended in an error of the database.
+- Ten Python packages (22 MB) that had got into the repository by mistake are removed.
 - The agents' eval counted "I couldn’t find it" as a failure because of the curly apostrophe.
 - OpenRouter answered with 429 whenever its free Gemma was busy. It now starts with
   Intellect-4 and tries two other free models within the same request.

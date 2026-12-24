@@ -97,6 +97,7 @@ What was done as `demo` stays with `demo`. Each person starts with no tasks and 
 | `PUBLIC_URL` | `http://localhost:8501` | The address that people open |
 | `GUEST_QUESTIONS` | `0` | Questions a day for each guest. 0 lets no guests in |
 | `GUEST_QUESTIONS_TOTAL` | `30` | Questions a day for all guests together |
+| `PERSON_QUESTIONS` | `100` | Questions a day for each person who signed in. 0 is no limit |
 | `REDIS_URL` | `redis://localhost:6379/2` | Where guests' questions are counted |
 | `OIDC_METADATA_URL` | Google's | Another OpenID Connect provider instead of Google |
 
@@ -106,7 +107,9 @@ What was done as `demo` stays with `demo`. Each person starts with no tasks and 
 |---|---|
 | `main.py` | The list of pages, once `login.py` lets the person in |
 | `app/login.py` | Who is signed in, what they may see, and the token for the other services |
-| `app/guests.py` | How much guests may ask |
+| `app/guests.py` | How much guests and signed-in people may ask |
+| `app/guard.py`, `serve.py` | Limits each visitor's requests, open pages and files |
+| `app/network.py` | Which network a visitor comes from |
 | `app/start.py` | Writes Streamlit's login settings from the environment, then starts it |
 | `app/services.py` | All calls to other services, and what to tell a person when one fails |
 | `app/tracing.py` | Starts a trace for each question, task and decision |

@@ -19,6 +19,7 @@ logger = logging.getLogger("agents")
 
 MIGRATIONS = Path(__file__).resolve().parent.parent / "migrations"
 _MIGRATION_LOCK = 7_301_003  # the gateway uses 7_301_001 and the RAG service 7_301_002
+_USER_LOCK = 7_301_103  # taken with the user, while their runs are counted
 
 Row = dict[str, Any]
 Pool = AsyncConnectionPool[AsyncConnection[DictRow]]
@@ -66,6 +67,10 @@ class RunFigures:
     steps: int
 
 
+class TooManyRuns(Exception):
+    """The message is for the person."""
+
+
 class Store:
     def __init__(self, pool: Pool) -> None:
         self._pool = pool
@@ -88,6 +93,42 @@ class Store:
             request,
             trace_parent,
         )
+        assert row is not None
+        run_id: UUID = row["id"]
+        return run_id
+
+    async def create_run_within(
+        self, user_id: str, request: str, trace_parent: str | None, per_day: int, at_once: int
+    ) -> UUID:
+        """The same for one person's share. Raises TooManyRuns if it is used up. The lock
+        keeps two requests from both taking the last place."""
+        async with self._pool.connection() as connection, connection.transaction():
+            await connection.execute(
+                "SELECT pg_advisory_xact_lock(%s, hashtext(%s))", (_USER_LOCK, user_id)
+            )
+            cursor = await connection.execute(
+                "SELECT count(*) FILTER (WHERE created_at > now() - interval '1 day') AS today, "
+                "count(*) FILTER (WHERE status IN ('queued', 'running')) AS open "
+                "FROM runs WHERE user_id = %s",
+                (user_id,),
+            )
+            used = await cursor.fetchone()
+            assert used is not None
+            if per_day and used["today"] >= per_day:
+                raise TooManyRuns(
+                    f"The daily limit for tasks is reached: {per_day} per person in 24 hours. "
+                    "Please come back later."
+                )
+            if at_once and used["open"] >= at_once:
+                raise TooManyRuns(
+                    f"The limit for tasks is reached: {at_once} of yours are still being worked "
+                    "on. Please wait until one is done."
+                )
+            cursor = await connection.execute(
+                "INSERT INTO runs (user_id, input, trace_parent) VALUES (%s, %s, %s) RETURNING id",
+                (user_id, request, trace_parent),
+            )
+            row = await cursor.fetchone()
         assert row is not None
         run_id: UUID = row["id"]
         return run_id

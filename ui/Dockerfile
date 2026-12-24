@@ -7,7 +7,7 @@ COPY .streamlit ./.streamlit
 COPY static ./static
 COPY assets ./assets
 COPY app ./app
-COPY main.py .
+COPY main.py serve.py ./
 RUN useradd --system ui
 USER ui
 EXPOSE 8501

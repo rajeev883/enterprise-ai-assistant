@@ -209,11 +209,55 @@ def test_nothing_is_kept_for_longer_than_a_day_and_no_address_at_all(guest, redi
     assert redis.keys() == []
 
 
-def test_signed_in_people_arent_counted(monkeypatch, guest, redis):
-    person = {"is_logged_in": True, "sub": "g-1", "email": "x@example.com", "email_verified": True}
-    monkeypatch.setattr(login, "_user", lambda: person)
+@pytest.fixture
+def signed_in(monkeypatch, guest):
+    """Ask as this account, with a limit of 2 questions."""
+
+    def as_(sub):
+        person = {"is_logged_in": True, "sub": sub, "email": "x@example.com"}
+        monkeypatch.setattr(login, "_user", lambda: person | {"email_verified": True})
+
+    env = OPEN | {"PERSON_QUESTIONS": "2"}
+    monkeypatch.setattr(login, "settings", login.Settings.from_env(env))
+    as_("g-1")
+    return as_
+
+
+def test_signed_in_people_have_a_count_of_their_own(signed_in, redis):
+    guests.spend()
+    guests.spend()
+    with pytest.raises(Problem, match="used your questions for today"):
+        guests.spend()
+    signed_in("g-2")
+    guests.spend()
+    guests.give_back()
+    assert sorted(redis.mget(redis.keys())) == [b"0", b"2"]
+    assert not redis.exists("guests:all")
+    assert b"g-1" not in b" ".join(redis.keys())
+
+
+def test_the_limit_for_people_can_be_turned_off(signed_in, redis, monkeypatch):
+    monkeypatch.setattr(
+        login, "settings", login.Settings.from_env(OPEN | {"PERSON_QUESTIONS": "0"})
+    )
     guests.spend()
     assert redis.keys() == []
+
+
+def test_without_redis_invited_people_can_still_ask(signed_in, no_redis):
+    guests.spend()
+    guests.give_back()
+
+
+def test_a_reload_gives_a_guest_no_new_uploads(guest, redis, monkeypatch):
+    for visit in range(3):
+        monkeypatch.setattr(login.st, "session_state", {"guest": f"guest-{visit}"})
+        guests.upload()
+    with pytest.raises(Problem, match="used your PDF uploads"):
+        guests.upload()
+    assert guests.left() == 2  # questions are counted apart
+    guest("203.0.113.8")
+    guests.upload()
 
 
 def test_without_redis_guests_have_to_wait(guest, no_redis, fake):

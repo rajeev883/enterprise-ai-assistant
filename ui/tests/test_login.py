@@ -165,3 +165,11 @@ def test_streamlit_gets_its_settings_in_a_private_file():
 @pytest.mark.parametrize("env", [{}, COMPLETE | {"AUTH_SECRET": "short"}])
 def test_without_a_complete_login_there_is_no_file(env):
     assert "--secrets.files" not in start.command(Settings.from_env(env), [])
+
+
+def test_the_site_runs_behind_the_guard():
+    line = start.command(Settings.from_env({}), [])
+    assert "serve.py" in line
+    import serve
+
+    assert [middleware.cls.__name__ for middleware in serve.app._user_middleware] == ["Guard"]

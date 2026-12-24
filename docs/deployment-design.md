@@ -29,6 +29,12 @@ hides Streamlit's metrics and refuses requests over 1 MB, or 6 MB where a PDF is
 Caddy also serves the privacy page as plain HTML. A Streamlit page is empty until its JavaScript
 runs, so a crawler or a reviewer's tool might see nothing there.
 
+## Limits for strangers sit in front of Streamlit
+
+Streamlit accepts connections and files from anybody, before the sign-in. `ui/app/guard.py`
+limits both for each visitor. A plugin for Caddy could limit requests too, but it can't count
+open pages, and Caddy would have to be built on the server. See [security.md](security.md).
+
 ## A setup script that can run again
 
 Each step first checks if it is already done, so the same command installs, updates and

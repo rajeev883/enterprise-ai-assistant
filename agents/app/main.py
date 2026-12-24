@@ -22,7 +22,7 @@ from app.auth import User
 from app.config import Settings
 from app.memory import Note, Notes
 from app.services import actions, open_notes, open_store
-from app.store import Row
+from app.store import Row, TooManyRuns
 from app.tools.base import ToolError
 
 logger = logging.getLogger("agents")
@@ -31,7 +31,13 @@ Enqueue = Callable[[UUID], Awaitable[None]]
 
 
 class NewRun(BaseModel):
-    message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8000)]
+    message: Annotated[
+        str,
+        # Postgres can't store a zero byte.
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=8000, pattern=r"^[^\x00]*$"
+        ),
+    ]
 
 
 class RunStarted(BaseModel):
@@ -109,6 +115,7 @@ def create_app(
             app.state.store = store
             app.state.enqueue = enqueue
             app.state.auth_secret = config.auth_secret
+            app.state.shares = (config.tasks_per_day, config.tasks_at_once)
             app.state.actions = {tool.name: tool for tool in actions(store, config)}
             app.state.open_notes = lambda: notes or open_notes(config)
             yield
@@ -144,7 +151,16 @@ async def metrics() -> Response:
 
 async def start_run(body: NewRun, request: Request, user: User) -> RunStarted:
     state = request.app.state
-    run_id = await state.store.create_run(user, body.message, tracing.headers().get("traceparent"))
+    trace_parent = tracing.headers().get("traceparent")
+    if state.auth_secret:
+        try:
+            run_id = await state.store.create_run_within(
+                user, body.message, trace_parent, *state.shares
+            )
+        except TooManyRuns as exc:
+            raise HTTPException(429, str(exc)) from exc
+    else:
+        run_id = await state.store.create_run(user, body.message, trace_parent)
     await _queue(request, run_id)
     return RunStarted(id=run_id, status="queued")
 

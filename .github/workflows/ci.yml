@@ -226,6 +226,13 @@ jobs:
           test "$($curl --write-out '%{http_code}' -X PUT -F file=@5mb $to/upload_file/a/b)" = 403
           test "$($curl --write-out '%{http_code}' -X PUT -F file=@7mb $to/upload_file/a/b)" = 413
           test "$($curl --write-out '%{http_code}' -X PUT -F file=@5mb $to/other)" = 413
+          # The same visitor can't go on sending files.
+          for _ in $(seq 8); do last=$($curl --write-out '%{http_code}' --retry 0 -X PUT -F file=@5mb $to/upload_file/a/b); done
+          test "$last" = 429
+          curl --insecure --silent --head https://localhost:10443/ | grep -i "content-security-policy: default-src 'self'"
+          # ChromaDB, which has no login, is out of the UI's reach.
+          if docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile agents exec -T ui \
+            python -c "import socket; socket.create_connection(('chroma', 8000), 3)" 2> /dev/null; then exit 1; fi
           curl --insecure --fail --silent https://localhost:10443/privacy | grep "try it as a guest"
       - if: failure()
         run: docker compose logs --tail 60 gateway rag agents agents-worker ui
