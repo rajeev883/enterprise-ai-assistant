@@ -2,7 +2,7 @@ import pytest
 
 from app import services
 from app.steps import activity, lines
-from app.text import formatted, plain
+from app.text import _marked, formatted, plain
 
 
 @pytest.mark.parametrize(
@@ -26,6 +26,13 @@ def test_odd_images_are_not_loaded(text):
     assert "![" not in result
     assert "](" not in result
     assert "]:" not in result
+
+
+def test_only_the_numbers_of_real_sources_are_marked():
+    text = "At most 3 [1][2]. See `rows[1]` and [2026]."
+    assert _marked(text, {1}) == (
+        r"At most 3 :yellow-background[\[1\]][2]. See `rows[1]` and [2026]."
+    )
 
 
 def test_plain_text_has_no_formatting():

@@ -13,6 +13,8 @@ from app.services import Problem
 _IMAGE = re.compile(r"!\[([^\]\n]*)\]\([^)\n]*\)")
 _LINK = re.compile(r"\[([^\]\n]+)\]\([^)\n]*\)")
 _HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.+?)\s*#*$", re.MULTILINE)
+# Code comes first, so that a list index in it isn't taken for a source.
+_REFERENCE = re.compile(r"`[^`]*`|\[(\d{1,3})\]")
 _SPECIAL = re.compile(r"([\\`*_{}\[\]()#+\-.!|<>~$:])")
 
 
@@ -85,9 +87,24 @@ def show_problem(problem: Problem) -> None:
 
 
 def show_answer(answer: str, citations: list[dict[str, Any]]) -> None:
-    st.markdown(formatted(answer))
-    for citation in citations:
-        _show_citation(citation)
+    st.markdown(_marked(formatted(answer), {citation["number"] for citation in citations}))
+    if not citations:
+        return
+    with st.container(gap="xsmall"):
+        st.caption("Sources" if len(citations) > 1 else "Source")
+        for citation in citations:
+            _show_citation(citation)
+
+
+def _marked(text: str, numbers: set[int]) -> str:
+    """Highlight the numbers that lead to a source below the answer."""
+
+    def mark(found: re.Match[str]) -> str:
+        if not found[1] or int(found[1]) not in numbers:
+            return found[0]
+        return f":yellow-background[\\[{found[1]}\\]]"
+
+    return _REFERENCE.sub(mark, text)
 
 
 def _show_citation(citation: dict[str, Any]) -> None:

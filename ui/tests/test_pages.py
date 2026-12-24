@@ -117,6 +117,13 @@ def test_a_task_is_given_and_approved_in_the_chat(fake, open_page):
     assert "Sent." in shown(app)
 
 
+def test_a_waiting_task_is_announced_in_the_chat(fake, open_page):
+    fake.replies["GET /approvals"] = [approval()]
+    app = open_page("chat")
+    assert "1 task needs your decision" in shown(app)
+    assert "Open Tasks" in [button.label for button in app.button]
+
+
 # --- approvals and runs, on the tasks page ---
 
 
@@ -168,6 +175,22 @@ def test_a_failed_run_is_paused_while_the_worker_may_retry(fake, open_page):
     text = shown(open_page("tasks"))
     assert "tries again by itself" not in text
     assert "The AI model's limit is reached" in text
+
+
+def test_another_task_can_be_opened_from_the_list(fake, open_page):
+    output = {"answer": "Closed.", "citations": [], "draft": None, "actions": []}
+    list_run(fake, run("waiting"))
+    fake.replies["GET /approvals"] = [approval()]
+    second = {"id": "r2", "status": "completed", "input": "Close it :red[now]"}
+    fake.replies["GET /runs"].insert(0, second | {"created_at": "2026-12-23T10:00:00Z"})
+    fake.replies["GET /runs/r2"] = run("completed", output=output) | second
+    app = open_page("tasks")
+    assert "Send this email?" in shown(app)  # the one that needs a decision comes first
+    row = app.button(key="open-r2")
+    assert "Done" in row.label and r"\:red\[now\]" in row.label
+    row.click().run()
+    assert not app.exception
+    assert "Closed." in shown(app) and "Send this email?" not in shown(app)
 
 
 def test_a_draft_that_was_never_sent_is_shown_as_such(fake, open_page):

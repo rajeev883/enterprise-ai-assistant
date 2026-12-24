@@ -1,5 +1,7 @@
 """The tasks page: every task of the agents, also after the browser was closed."""
 
+from typing import Literal
+
 import streamlit as st
 
 from app import services
@@ -8,14 +10,15 @@ from app.services import Problem
 from app.text import day, plain, shorten, show_problem
 
 _STATUS = {
-    "queued": "Waiting to start",
-    "running": "Working",
-    "waiting": "Needs you",
-    "completed": "Done",
-    "rejected": "Rejected",
-    "stopped": "Stopped",
-    "failed": "Failed",
+    "queued": ("Waiting to start", "gray"),
+    "running": ("Working", "blue"),
+    "waiting": ("Needs you", "orange"),
+    "completed": ("Done", "green"),
+    "rejected": ("Rejected", "gray"),
+    "stopped": ("Stopped", "red"),
+    "failed": ("Failed", "red"),
 }
+_ROWS = 5  # more than these scroll
 
 
 def page() -> None:
@@ -31,19 +34,30 @@ def page() -> None:
 
     def label(run_id: str) -> str:
         run = runs[run_id]
-        return f"{_STATUS[run['status']]}: {shorten(run['input'])} ({day(run['created_at'])})"
+        status, color = _STATUS[run["status"]]
+        text = plain(shorten(run["input"]))
+        return f":{color}-badge[{status}] {text} :gray[{day(run['created_at'])}]"
 
     waiting = [id_ for id_, run in runs.items() if run["status"] == "waiting"]
     current = st.session_state.get("task")
     if current not in runs:
         current = waiting[0] if waiting else next(iter(runs))
-    # Without a key, the box is made anew when a label changes. With one, it would go on
-    # showing a task's old status.
-    chosen = st.selectbox("Task", list(runs), index=list(runs).index(current), format_func=label)
-    st.session_state["task"] = chosen
+    with st.container(
+        key="task-list", gap="xxsmall", height=250 if len(runs) > _ROWS else "content"
+    ):
+        for id_ in runs:
+            kind: Literal["secondary", "tertiary"] = "secondary" if id_ == current else "tertiary"
+            if st.button(label(id_), key=f"open-{id_}", type=kind, width="stretch"):
+                st.session_state["task"] = id_
+                st.rerun()
+    st.session_state["task"] = current
+    chosen = str(current)
+    st.divider()
     st.markdown(f"**You asked:** {plain(runs[chosen]['input'])}")
     show_run(chosen)
-    with st.expander("Everything that was recorded", icon=":material/receipt_long:"):
+    with st.expander(
+        "Everything that was recorded", icon=":material/receipt_long:", type="compact"
+    ):
         try:
             st.json(services.run(chosen)["steps"], expanded=1)
         except Problem as problem:

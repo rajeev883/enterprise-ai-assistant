@@ -1,6 +1,7 @@
 """The other services, faked. Pages run for real, without a browser."""
 
 import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -94,11 +95,13 @@ def visit(monkeypatch, fake):
 
 
 def shown(app: AppTest) -> str:
-    """All text on the page, without the backslashes that keep it from being formatted."""
+    """All text on the page, without the backslashes that keep it from being formatted
+    and the marks on the numbers of the sources."""
     kinds = ("title", "markdown", "caption", "text", "code", "error", "warning", "info")
     values = [str(element.value) for kind in kinds for element in app.get(kind)]
     values += [block.label for block in (*app.expander, *app.get("status"))]
-    return "\n".join(values).replace("\\", "")
+    text = "\n".join(values).replace("\\", "")
+    return re.sub(r":yellow-background\[(\[\d+\])\]", r"\1", text)
 
 
 def press(app: AppTest, label: str) -> AppTest:

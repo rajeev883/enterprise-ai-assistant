@@ -36,7 +36,7 @@ def page() -> None:
 def _item(text: str, key: str, forget: Callable[[], None]) -> None:
     with st.container(border=True, horizontal=True, vertical_alignment="center", wrap=False):
         st.markdown(text, width="stretch")
-        if st.button("Delete", icon=":material/delete:", key=f"forget-{key}"):
+        if st.button("Delete", icon=":material/delete:", type="tertiary", key=f"forget-{key}"):
             try:
                 forget()
             except Problem as problem:

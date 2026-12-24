@@ -1,0 +1,80 @@
+/* What the theme in .streamlit/config.toml can't do. The names that start with "st" belong
+   to Streamlit and may change with a new version, so look at the pages after an update. */
+
+.stApp {
+  --mark: light-dark(#ffe96b, #6b5a00);
+  --line: light-dark(#dcdfe6, #343947);
+  --soft: light-dark(#f3f4f7, #1c1f28);
+  --quiet: light-dark(#596070, #a5abb9);
+}
+
+/* The account stays at the bottom of the menu. */
+[data-testid="stSidebarContent"] { display: flex; flex-direction: column; }
+[data-testid="stSidebarUserContent"] { margin-top: auto; padding-bottom: 1.5rem; }
+
+/* What the person said is a bubble on the right, the answer is plain text on the page. */
+[data-testid="stChatMessage"] { padding: 0; background: none; }
+[data-testid="stChatMessage"][aria-label="Chat message from user"],
+[data-testid="stChatMessage"]:has([aria-label="Chat message from user"]) {
+  width: fit-content;
+  max-width: 85%;
+  margin-left: auto;
+  padding: .6rem 1rem;
+  border-radius: 18px 18px 4px 18px;
+  background: var(--soft);
+}
+[data-testid="stChatMessage"][aria-label="Chat message from user"] > :first-child:not(:last-child),
+[data-testid="stChatMessage"]:has([aria-label="Chat message from user"]) > :first-child:not(:last-child) {
+  display: none;
+}
+
+/* Rows to pick from: example questions and earlier tasks. */
+.st-key-examples button, .st-key-task-list button {
+  justify-content: flex-start;
+  text-align: left;
+}
+.st-key-examples button { height: 100%; min-height: 4rem; padding: .75rem 1rem; }
+.st-key-examples button > *, .st-key-task-list button > * { justify-content: flex-start; width: 100%; }
+.st-key-task-list button { min-height: 2.75rem; padding: .5rem .75rem; }
+.st-key-task-list button[kind="tertiary"]:hover { background: var(--soft); }
+
+/* On a phone there is only room for its icon. Screen readers still get the name. */
+@media (max-width: 480px) { .st-key-new-chat p { font-size: 0; } }
+
+/* The front page. */
+.st-key-front { padding-top: clamp(0rem, 4vh, 3rem); }
+.front-title {
+  margin: 0 0 1rem;
+  font-size: clamp(2.2rem, 5vw, 3.4rem);
+  font-weight: 650;
+  line-height: 1.06;
+  letter-spacing: -.02em;
+  text-wrap: balance;
+}
+.front-lead { margin: 0; max-width: 34rem; font-size: 1.12rem; line-height: 1.55; color: var(--quiet); }
+.front mark { padding: .08em .2em; border-radius: .25em; background: var(--mark); color: light-dark(#12151c, #f1f2f4); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+
+.example { padding: clamp(1rem, 3vw, 1.75rem); border-radius: 20px; background: #1f4bff; }
+.example p { margin: 0; line-height: 1.5; }
+.example .asked {
+  width: fit-content;
+  margin: 0 0 1rem auto;
+  padding: .6rem 1rem;
+  border-radius: 18px 18px 4px 18px;
+  background: #fff;
+  color: #12151c;
+}
+.example .sheet {
+  padding: 1.1rem 1.25rem;
+  border-radius: 14px;
+  background: light-dark(#fff, #12141a);
+  box-shadow: 0 10px 30px rgb(6 18 80 / .28);
+}
+.example .sheet + .sheet { margin: .75rem 0 0 1.5rem; }
+.example .from { display: block; margin-bottom: .35rem; font-size: .875rem; color: var(--quiet); }
+.example .note { margin-top: 1rem; font-size: .875rem; color: #fff; }
+
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1.5rem 2.5rem; }
+.steps div { padding-top: 1rem; border-top: 2px solid currentColor; }
+.steps b { display: block; margin-bottom: .25rem; font-size: 1.1rem; font-weight: 650; }
+.steps p { margin: 0; color: var(--quiet); line-height: 1.5; }

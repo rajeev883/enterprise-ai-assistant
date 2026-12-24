@@ -116,7 +116,7 @@ def _choose(files: list[dict[str, Any]]) -> dict[str, Any]:
         pages = "1 page" if chosen["pages"] == 1 else f"{chosen['pages']} pages"
         name = "" if len(files) > 1 else f"**{plain(chosen['name'])}**, "
         st.markdown(f":material/description: {name}{pages}")
-        if st.button("Delete", icon=":material/delete:"):
+        if st.button("Delete", icon=":material/delete:", type="tertiary"):
             _delete(chosen["id"])
     return chosen
 

@@ -10,6 +10,19 @@ runs a page's script again on every click, and keeps the state on the server. Fo
 demo with a few users that is fine. A product with many users would get a React frontend
 on the same APIs, which is why all logic lives in the services.
 
+## One look, mostly from the theme
+
+Colours, type and sizes are settings in `ui/.streamlit/config.toml`, for a light and a dark
+version. The page follows the visitor's own setting. `ui/assets/style.css` holds only what the
+theme can't do, such as the speech bubble around a question. It relies on Streamlit's internal
+names, which can change, so it is kept short and the Streamlit version is pinned.
+
+Yellow means one thing: a source stands behind this. It marks the numbers in an answer that lead
+to a passage, and only those that really have one below. The front page uses it the same way.
+
+The font comes from the site itself. Loading it from Google would send every visitor's address
+there before they agreed to anything.
+
 ## The live answer is a draft
 
 Document search removes sentences that their source doesn't support, and it can only do

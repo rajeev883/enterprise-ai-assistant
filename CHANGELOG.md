@@ -72,6 +72,8 @@
 
 ### Changed
 
+- A new look for all pages: a front page with an example, light and dark colours, marked source
+  numbers in answers, and a list of tasks with their status. It fits phones better.
 - Both evals have results with a hosted model, gpt-oss-120b. Document search answered 32 of 42
   questions correctly. A single agent did 12 of 12 tasks and the team of agents 7.
 - Amazon Bedrock as a provider, with gpt-oss-120b and gpt-oss-20b in Mumbai. With its key set it

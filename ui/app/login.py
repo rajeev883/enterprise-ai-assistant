@@ -19,6 +19,8 @@ from urllib.parse import urlsplit
 import jwt
 import streamlit as st
 
+from app import front
+
 GOOGLE = "https://accounts.google.com/.well-known/openid-configuration"
 DEMO = "demo"
 _LOCAL = ("localhost", "127.0.0.1", "::1")
@@ -231,35 +233,49 @@ def enter() -> bool:
         st.markdown("You are signed in as:")
         st.text(_user().get("email") or "an account without an address")
         st.markdown("Use another account, or ask the person who runs this site to add you.")
-        _offer_guest()
+        _guest_button()
+        _guest_terms()
         st.button("Sign out", icon=":material/logout:", on_click=st.logout)
         _privacy_link()
         return False
     else:
-        st.title("Company assistant")
-        st.markdown(
-            "Ask about company documents and get an answer with its sources, or give a team "
-            "of AI agents a task. The documents are examples from GitLab's public handbook."
-        )
-        _offer_guest()
-        name = "Sign in with Google" if settings.metadata_url == GOOGLE else "Sign in"
-        kind: Literal["primary", "secondary"] = "primary"
-        if settings.guest_questions > 0:
-            kind = "secondary"
-            st.caption("Have you been invited? Sign in to use the agents too.")
-        st.button(name, type=kind, icon=":material/login:", on_click=st.login)
-        _privacy_link()
+        _front_page()
         return False
     with st.sidebar:
         _privacy_link()
     return True
 
 
-def _offer_guest() -> None:
+def _front_page() -> None:
+    st.set_page_config(layout="wide")
+    with st.container(key="front"):
+        left, right = st.columns([11, 10], gap="large", vertical_alignment="center")
+        with left:
+            front.title()
+            name = "Sign in with Google" if settings.metadata_url == GOOGLE else "Sign in"
+            guests = settings.guest_questions > 0
+            kind: Literal["primary", "secondary"] = "secondary" if guests else "primary"
+            with st.container(horizontal=True):
+                _guest_button()
+                st.button(name, type=kind, icon=":material/login:", on_click=st.login)
+            _guest_terms()
+            if guests:
+                st.caption("Have you been invited? Sign in to use the agents too.")
+        with right:
+            front.example()
+        front.more()
+        _privacy_link()
+
+
+def _guest_button() -> None:
+    if settings.guest_questions > 0:
+        st.button("Try it", type="primary", icon=":material/play_arrow:", on_click=_enter_as_guest)
+
+
+def _guest_terms() -> None:
     if settings.guest_questions > 0:
         count = settings.guest_questions
         questions = "1 question" if count == 1 else f"{count} questions"
-        st.button("Try it", type="primary", icon=":material/play_arrow:", on_click=_enter_as_guest)
         st.caption(
             f"No account needed. You can ask {questions} a day. An AI provider answers them, "
             "so don't type anything private."
