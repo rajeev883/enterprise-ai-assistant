@@ -52,9 +52,9 @@ adapters hide that, so a caller always sees OpenAI's shape.
 - **A garbled tool call is retried.** Groq reports one as a 400, although the
   request was fine. The gateway treats it as a provider failure.
 
-## One adapter, seven compatible providers
+## One adapter, eight compatible providers
 
-Gemini, Groq, Cloudflare, OpenRouter, NVIDIA, Cerebras and Mistral all copy OpenAI's API,
+Gemini, Groq, Amazon Bedrock, Cloudflare, OpenRouter, NVIDIA, Cerebras and Mistral all copy OpenAI's API,
 each with small differences. Those are settings in `models.yaml`, not subclasses:
 Cloudflare stops at 256 tokens unless told otherwise and refuses `null` as a message's
 text, and Mistral wants tool call ids of 9 characters, also for calls that another
@@ -63,6 +63,11 @@ lines of YAML.
 
 Free tiers differ in what they allow. NVIDIA's trial terms rule out production use, so
 the server's setup script doesn't ask for that key.
+
+Amazon Bedrock is paid per token, but from credit that the AWS account already has. It has no
+daily number of requests, so it comes before the free plans, and they back it up when the
+credit ends. Its key lasts 180 days and can only ask models. Short-lived AWS credentials from
+the server's own role would be safer. They need signed requests, which this adapter doesn't do.
 
 ## The first token is awaited before the 200
 
@@ -119,7 +124,7 @@ The delay before a retry is random between zero and a limit that doubles each
 time ("full jitter"). Without the randomness, all the callers that failed
 together would retry together and hit a recovering provider at once.
 
-Waiting time is limited per provider: 30 seconds for Gemini and Groq, 90 for
+Waiting time is limited per provider: 30 seconds for Gemini, Groq and Bedrock, 90 for
 OpenAI's and Anthropic's larger models, and 120 for a local model. At first every
 provider had 120 seconds and timeouts were retried. A Gemini that didn't answer
 then held a question for 4 minutes before Groq got it, but document search stops

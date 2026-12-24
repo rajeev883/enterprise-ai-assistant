@@ -73,6 +73,7 @@ fill_in_env() {
   ask ADMIN_EMAILS "Your own Google address"
   ask GOOGLE_CLIENT_ID "Google client ID"
   ask GOOGLE_CLIENT_SECRET "Google client secret"
+  ask_optional BEDROCK_API_KEY "Amazon Bedrock API key"
   ask_optional GEMINI_API_KEY "Gemini API key"
   ask_optional GROQ_API_KEY "Groq API key"
   ask_optional CLOUDFLARE_API_TOKEN "Cloudflare Workers AI token"
@@ -81,7 +82,7 @@ fill_in_env() {
   fi
   ask_optional OPENROUTER_API_KEY "OpenRouter API key"
   # NVIDIA isn't asked for: its free keys are for testing only, not for a public site.
-  if [[ -z $(value GEMINI_API_KEY)$(value GROQ_API_KEY)$(value CLOUDFLARE_API_TOKEN)$(value OPENROUTER_API_KEY)$(value CEREBRAS_API_KEY)$(value MISTRAL_API_KEY)$(value OPENAI_API_KEY)$(value ANTHROPIC_API_KEY) ]]; then
+  if [[ -z $(value BEDROCK_API_KEY)$(value GEMINI_API_KEY)$(value GROQ_API_KEY)$(value CLOUDFLARE_API_TOKEN)$(value OPENROUTER_API_KEY)$(value CEREBRAS_API_KEY)$(value MISTRAL_API_KEY)$(value OPENAI_API_KEY)$(value ANTHROPIC_API_KEY) ]]; then
     sed -i '/^# asked /d' .env
     stop "The assistant needs the key of at least one AI provider." "Run this script again."
   fi

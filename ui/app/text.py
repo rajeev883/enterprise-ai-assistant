@@ -55,7 +55,12 @@ def seconds(value: float) -> str:
     return f"{value:.1f} s" if value < 10 else f"{value:.0f} s"
 
 
-_PROVIDERS = {"openai": "OpenAI", "openrouter": "OpenRouter", "nvidia": "NVIDIA"}
+_PROVIDERS = {
+    "openai": "OpenAI",
+    "openrouter": "OpenRouter",
+    "nvidia": "NVIDIA",
+    "bedrock": "Amazon Bedrock",
+}
 
 
 def provider_name(provider: str) -> str:
