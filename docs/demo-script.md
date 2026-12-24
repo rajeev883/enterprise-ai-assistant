@@ -36,15 +36,15 @@ memory is tight for both.
 ### Clip 1: a question
 
 1. On the **Chat** page, choose **Ask the documents**.
-2. Click the example **How much can I spend per night on a hotel?**
+2. Click the example **How early do I have to book an international flight?**
 3. When the answer is there, click the first source below it, so that the passage opens.
 
-**You should see** a limit of $300 a night, and the same number in the passage.
+**You should see** 21 days, and the same number in the passage.
 
 ### Clip 2: a task with an approval
 
 1. Click **New chat** above the message box, then choose **Give the agents a task**.
-2. Click the example **Read ticket 1001 and send Dana a short reply…**
+2. Click the example **Tell the person who opened ticket 1002 by email…**
 3. Let the steps appear. On a free plan this can take a few minutes. Keep recording.
 4. When **Send this email?** appears, wait three seconds, then click **Approve and send**.
 5. Wait for **Done**.
@@ -56,7 +56,7 @@ agents finish without asking you, click **New chat** and give them the task agai
 
 1. Open **Admin** and click your team. Write down its monthly budget.
 2. Start recording. Set the budget to **0** and press Enter, tick the box below it and click **Save changes**.
-3. Open **Chat**, click **New chat**, choose **Ask the documents** and click the hotel example.
+3. Open **Chat**, click **New chat**, choose **Ask the documents** and click the flight example.
 4. Stop recording when the message appears.
 5. **Set the budget back** on the Admin page. It works again at once.
 
@@ -109,8 +109,8 @@ Read slowly. In this order, it is about two minutes:
 | Time | Show | Say |
 |---|---|---|
 | 0:00 | Clip 1, the empty chat | "This is an AI assistant for a company's employees. It answers from company documents, does small jobs, and asks before it acts." |
-| 0:10 | Clip 1, answer and passage | "I ask how much I can spend on a hotel. It searches 189 documents, by meaning and by keyword. Then a second model call checks every sentence against its source, and removes what the source doesn't support. I can open the exact passage." |
-| 0:32 | Clip 2, the steps | "Now a real job: answer Dana's ticket about a refused hotel bill. A supervisor plans the work. One agent looks up the rule, one writes the email, and one reviews it." |
+| 0:10 | Clip 1, answer and passage | "I ask how early I have to book a flight. It searches 189 documents, by meaning and by keyword. Then a second model call checks every sentence against its source, and removes what the source doesn't support. I can open the exact passage." |
+| 0:32 | Clip 2, the steps | "Now a real job: answer Lee's ticket about a lost receipt. A supervisor plans the work. One agent looks up the rule, one writes the email, and one reviews it." |
 | 0:47 | Clip 2, the approval | "Then it stops. The agents can only propose an email. The code that sends it runs after I approve, so no prompt can get around that. I approve, and the same run carries on." |
 | 1:04 | Clip 5 | "Every model call goes through a gateway. Here it gets fifty requests a second, with test providers. I kill the main one. The circuit breaker opens, the backup takes over, and in the measured run all three thousand requests were still answered." |
 | 1:24 | Clip 3 | "The gateway also controls cost. This team's budget is now zero, so its next request is refused, while other teams carry on." |

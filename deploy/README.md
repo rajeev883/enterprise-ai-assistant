@@ -81,12 +81,12 @@ To save credit, run `./deploy/aws.sh stop` in CloudShell while nobody needs the 
 server still costs about $0.20 a day for its disk and address.
 
 Grafana and the traces have no login, so they aren't public. To see them, run this on your own
-computer, then open <http://localhost:3000> and <http://localhost:16686>. Your local
-containers must be stopped, because they use the same ports. On AWS, first download the key
-from CloudShell: **Actions**, **Download file**, `assistant-key.pem`.
+computer, then open <http://localhost:3100> and <http://localhost:16700>. The Admin page has
+the same command and both links, under its live charts. On AWS, first download the key from
+CloudShell: **Actions**, **Download file**, `assistant-key.pem`.
 
 ```
-ssh -i assistant-key.pem -L 3000:localhost:3000 -L 16686:localhost:16686 ubuntu@your-name.duckdns.org
+ssh -i assistant-key.pem -L 3100:localhost:3000 -L 16700:localhost:16686 ubuntu@your-name.duckdns.org
 ```
 
 ## Files

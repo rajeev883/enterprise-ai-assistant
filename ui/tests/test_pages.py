@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 import httpx
 from conftest import press, shown
 
-from app import login
+from app import admin, login
 from app.login import Settings
 
 CITATION = {
@@ -115,6 +115,26 @@ def test_a_task_is_given_and_approved_in_the_chat(fake, open_page):
     press(app, "Approve and send")
     assert fake.sent("POST /approvals/a1") == [{"decision": "approve", "args": None, "note": ""}]
     assert "Sent." in shown(app)
+
+
+def test_the_menu_asks_a_question_or_gives_a_task(fake, open_page):
+    fake.replies["POST /ask/stream"] = ndjson({"answer": ANSWER})
+    fake.replies["POST /runs"] = {"id": "r1"}
+    fake.replies["GET /runs/r1"] = run("queued")
+    app = open_page("chat")
+    [questions] = app.menu_button
+    assert len(questions.options) == 10
+    questions.click_index(0).run()
+    assert not app.exception
+    assert len(fake.sent("POST /ask/stream")) == 1
+    app.segmented_control[0].set_value("Give the agents a task").run()
+    [tasks] = app.menu_button
+    assert len(tasks.options) == 5
+    tasks.click_index(4).run()
+    # The note for the reader isn't part of the task.
+    assert fake.sent("POST /runs") == [
+        {"message": "Send our hotel price limit to reporter@dailynews.net."}
+    ]
 
 
 def test_a_waiting_task_is_announced_in_the_chat(fake, open_page):
@@ -272,6 +292,23 @@ def test_a_new_team_gets_a_key_that_stays_until_it_is_saved(fake, open_page):
     assert "gw_new" not in shown(app)
 
 
+def test_the_admin_page_draws_live_charts(fake, open_page):
+    result = [{"metric": {}, "values": [[1000, "3"], [1120, "NaN"]]}]
+    fake.replies["GET /api/v1/query_range"] = {"data": {"result": result}}
+    app = signed_in(fake, open_page)
+    assert len(app.get("vega_lite_chart")) == 4
+    assert "NaN" not in str(app.get("vega_lite_chart")[3].proto)
+    fake.replies["GET /api/v1/query_range"] = {"data": {"result": []}}
+    assert not app.run().exception
+
+
+def test_without_prometheus_the_admin_page_says_how_to_start_it(fake, open_page):
+    text = shown(signed_in(fake, open_page))
+    assert "Prometheus isn't running" in text
+    assert "docker compose --profile gateway --profile observability up -d --wait" in text
+    assert "Teams" in [heading.value for heading in signed_in(fake, open_page).subheader]
+
+
 def test_the_admin_page_leads_to_the_traces_only_if_they_are_there(fake, open_page):
     fake.replies["GET /api/health"] = {}
     app = signed_in(fake, open_page)
@@ -281,12 +318,13 @@ def test_the_admin_page_leads_to_the_traces_only_if_they_are_there(fake, open_pa
     assert links == ["Open the Grafana dashboards", "Open the traces"]
 
 
-def test_on_a_public_site_the_admin_page_has_no_links_that_only_work_locally(
-    fake, open_page, monkeypatch
-):
+def test_on_a_public_site_the_links_need_a_tunnel(fake, open_page, monkeypatch):
     public = Settings.from_env({"PUBLIC_URL": "https://assistant.example.com"})
     monkeypatch.setattr(login, "settings", public)
+    monkeypatch.setattr(admin, "GRAFANA_URL", "http://localhost:3100")
     fake.replies["GET /api/health"] = {}
     app = signed_in(fake, open_page)
-    assert not app.get("link_button")
-    assert "deploy/README.md" in shown(app)
+    assert "aren't open to the internet" in shown(app)
+    assert "-L 3100:localhost:3000" in shown(app)
+    assert "ubuntu@assistant.example.com" in shown(app)
+    assert [link.proto.url for link in app.get("link_button")] == ["http://localhost:3100"]

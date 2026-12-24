@@ -163,6 +163,7 @@ services:
       GRAFANA_URL: http://localhost:3000
       JAEGER_INTERNAL_URL: http://jaeger:16686
       JAEGER_URL: http://localhost:16686
+      PROMETHEUS_INTERNAL_URL: http://prometheus:9090
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT-http://jaeger:4318}
     depends_on:
       gateway: {condition: service_healthy}

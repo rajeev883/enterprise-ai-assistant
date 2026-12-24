@@ -1,6 +1,7 @@
 """Calls to the other services. Every failure becomes a Problem that a person can act on."""
 
 import json
+import math
 import os
 import re
 from collections.abc import Iterator
@@ -30,6 +31,14 @@ GATEWAY = Service(
 DOCUMENTS = Service("Document search", os.environ.get("RAG_URL") or "http://localhost:8001", "rag")
 AGENTS = Service(
     "The agent service", os.environ.get("AGENTS_URL") or "http://localhost:8002", "agents"
+)
+
+
+# Only the admin's live charts read it. It has no login, so it must never be public.
+PROMETHEUS = Service(
+    "Prometheus",
+    os.environ.get("PROMETHEUS_INTERNAL_URL") or "http://localhost:9090",
+    "gateway --profile observability",
 )
 
 
@@ -211,6 +220,18 @@ def is_up(url: str) -> bool:
         return client.get(url, timeout=1).status_code == 200
     except httpx.HTTPError:
         return False
+
+
+# --- live numbers ---
+
+
+def measure(query: str, start: int, end: int, step: int) -> dict[int, float]:
+    """One line of a chart, from Prometheus: the time of each point, and its value. Points
+    without a value, such as the median of nothing, are left out."""
+    params = {"query": query, "start": start, "end": end, "step": step}
+    found = _call(PROMETHEUS, "GET", "/api/v1/query_range", params=params)["data"]["result"]
+    points = found[0]["values"] if found else []
+    return {int(time): float(value) for time, value in points if math.isfinite(float(value))}
 
 
 # --- shared ---
