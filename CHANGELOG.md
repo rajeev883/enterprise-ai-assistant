@@ -74,7 +74,7 @@
 
 - The Chat page has a menu with 10 questions and one with 5 tasks, all from the tests that came
   out right. The Admin page has live charts, and links to Grafana and the traces that work
-  through SSH.
+  through SSH. The example cards, the front page and the demo script use tested examples too.
 - A new look for all pages: a front page with an example, light and dark colours, marked source
   numbers in answers, and a list of tasks with their status. It fits phones better.
 - Both evals have results with a hosted model, gpt-oss-120b. Document search answered 32 of 42

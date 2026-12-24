@@ -13,12 +13,12 @@ _TITLE = """<div class="front">
 <mark>checked against its source</mark>, and you can open the exact passage. Or give a team of AI
 agents a task: they ask you before they send anything.</p></div>"""
 
-_EXAMPLE = """<div class="front example" role="img" aria-label="Example: a question about the hotel
-limit, the answer with its source, and the passage it comes from">
-<p class="asked">How much can I spend per night on a hotel?</p>
-<div class="sheet"><p>Up to <strong>$300 per night</strong> <mark>[1]</mark></p></div>
+_EXAMPLE = """<div class="front example" role="img" aria-label="Example: a question about booking
+a flight, the answer with its source, and the passage it comes from">
+<p class="asked">How early do I have to book an international flight?</p>
+<div class="sheet"><p><strong>At least 21 days</strong> in advance <mark>[1]</mark></p></div>
 <div class="sheet"><span class="from">[1] Travel and expenses</span>
-<p>Employees can book a hotel <mark>for up to $300 per night</mark>.</p></div>
+<p>International: <mark>At least 21 days in advance</mark></p></div>
 <p class="note">An example, shortened</p></div>"""
 
 _STEPS = """<div class="steps">

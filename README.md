@@ -235,8 +235,8 @@ Ask questions on the UI's **Chat** page, <http://localhost:8501>.
 docker compose --profile agents up -d --build --wait
 ```
 
-On the **Chat** page, choose **Give the agents a task** and send "Read ticket 1001 and
-send Dana a reply with the hotel price limit". The agents look it up, write the email
+On the **Chat** page, choose **Give the agents a task** and send "Tell the person
+who opened ticket 1002 by email what they have to do". The agents look it up, write the email
 and wait for your approval. [The same through the API](agents/README.md#run-it).
 
 ### Turn on the login
