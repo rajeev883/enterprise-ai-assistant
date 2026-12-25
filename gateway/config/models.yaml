@@ -231,6 +231,11 @@ aliases:
     - provider: ollama
       model: llama3.2:1b
 
+# Aliases whose answers are kept, so that the same request again costs nothing. How long is
+# CACHE_TTL_SECONDS in .env. The private ones aren't here on purpose: their users were told
+# that their questions and answers aren't saved.
+cached_aliases: [smart, cheap, local]
+
 # USD per million tokens, used for budgets. Every model above needs a price.
 # Checked against each provider's price list on 2026-12-22. These are the base
 # rates: discounts for cached input and surcharges for very long prompts are

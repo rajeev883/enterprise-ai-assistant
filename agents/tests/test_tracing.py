@@ -116,6 +116,19 @@ async def test_the_gateway_is_told_which_trace_it_belongs_to(spans):
     assert format(span.get_span_context().trace_id, "032x") in sent[0]
 
 
+async def test_agents_never_get_a_saved_answer():
+    sent = []
+
+    def handle(request):
+        sent.append(request.headers["cache-control"])
+        choice = {"message": says("Hi"), "finish_reason": "stop"}
+        return httpx.Response(200, json={"choices": [choice]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+        await Gateway(client, "http://gateway", "key", "smart", 0).chat([], [])
+    assert sent == ["no-store"]
+
+
 async def test_a_failed_tool_shows_in_the_trace_and_the_time(spans):
     from conftest import make_run
 

@@ -33,7 +33,7 @@ flowchart TB
 
 | Part | What it does | Built with |
 |---|---|---|
-| [LLM gateway](gateway/) | The only way to a model. OpenAI-compatible, with team keys, budgets, rate limits, retries, failover and a circuit breaker | FastAPI, Postgres, Redis with Lua |
+| [LLM gateway](gateway/) | The only way to a model. OpenAI-compatible, with team keys, budgets, rate limits, retries, failover, a circuit breaker and saved answers for repeated requests | FastAPI, Postgres, Redis with Lua |
 | [Document search](rag/) | Reads Markdown, HTML and PDF. Finds passages by meaning and by keyword, reranks them, and removes sentences that their source doesn't support | ChromaDB, BM25, sentence-transformers |
 | [Agents](agents/) | A supervisor with four workers. Approvals, memory, background runs, and an audit trail that can be replayed | LangGraph, Celery, Postgres |
 | [UI](ui/) | Chat, live steps, approvals, memory and administration, with an optional Google login | Streamlit |
@@ -128,6 +128,9 @@ up. [What each got wrong](docs/agents-eval.md).
 - **Why a token bucket?** A fixed window lets through twice the limit around the turn of the
   minute. The bucket refills continuously. A Lua script in Redis takes from it in one step, so
   several gateways can share it.
+- **Why save answers?** The same question again costs nothing and doesn't wait for a model. Only an
+  exact repeat gets a saved answer. The prompt contains the passages found, so a changed
+  document leads to a new prompt and a new answer.
 - **Why approvals in code?** A prompt can be talked around. Here a risky tool can only propose
   an action, and the code that performs it runs only after a person's decision.
 - **Why several agents?** To make sure of steps that a single agent skips, such as looking up the

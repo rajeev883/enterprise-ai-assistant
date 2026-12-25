@@ -58,6 +58,17 @@ def test_an_answer_shows_how_it_was_made(fake, open_page):
         assert part in text
 
 
+def test_a_saved_answer_is_called_one(fake, open_page):
+    calls = [
+        CALL | {"provider": "cache", "model": model, "cost_usd": 0, "from_backup": False}
+        for model in ("big-model", "small-model")
+    ]
+    answer = ANSWER | {"details": ANSWER["details"] | {"calls": calls}}
+    text = shown(ask(fake, open_page, answer)).replace("*", "")
+    assert "Saved answer: big-model wrote the draft when this was last asked" in text
+    assert "Saved answer: small-model checked each sentence against its source" in text
+
+
 def test_an_answer_from_an_older_service_has_no_details(fake, open_page):
     old = {k: v for k, v in ANSWER.items() if k not in ("id", "private", "details")}
     app = ask(fake, open_page, old)

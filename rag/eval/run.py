@@ -189,7 +189,7 @@ async def run_answers(
     print(f"{len(done)} of {len(questions)} questions already done")
 
     async with httpx.AsyncClient(timeout=httpx.Timeout(600, connect=5)) as client:
-        gateway = Gateway(client, settings.gateway_url, settings.gateway_api_key)
+        gateway = Gateway(client, settings.gateway_url, settings.gateway_api_key, use_cache=False)
         patient = partial(complete_patiently, gateway)
         answerer = Answerer(patient, answer_model, settings.verify_model)
         for question in todo:

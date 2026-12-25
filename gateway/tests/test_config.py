@@ -33,6 +33,18 @@ def test_a_model_without_a_price_is_refused():
         GatewayConfig.model_validate(config)
 
 
+def test_private_answers_are_never_cached():
+    config = load_config()
+    assert "smart" in config.cached_aliases
+    assert not [alias for alias in config.cached_aliases if alias.startswith("private")]
+
+
+def test_an_unknown_cached_alias_is_refused():
+    config = {"providers": {}, "aliases": {}, "cached_aliases": ["smrt"]}
+    with pytest.raises(ValidationError, match="smrt"):
+        GatewayConfig.model_validate(config)
+
+
 def test_a_base_url_can_need_an_env_var():
     cloudflare = load_config().providers["cloudflare"]
     env = {"CLOUDFLARE_API_TOKEN": "k"}

@@ -78,7 +78,10 @@ class Gateway:
                 f"{self._url}/chat/completions",
                 body,
                 self._patience,
-                {"authorization": f"Bearer {self._api_key}"} | tracing.headers(),
+                # no-store: a step depends on tickets and people, not only on its prompt, and a
+                # failed one must not get the same reply again.
+                {"authorization": f"Bearer {self._api_key}", "cache-control": "no-store"}
+                | tracing.headers(),
             )
         except CallFailed as exc:
             raise GatewayError(str(exc)) from exc

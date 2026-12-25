@@ -16,7 +16,7 @@ _OVERHEAD_BUCKETS = (0.002, 0.005, 0.01, 0.015, 0.02, 0.03, 0.05, 0.1, 0.25, 0.5
 
 REQUESTS = Counter(
     "gateway_requests",
-    "Chat requests. The provider is 'none' if no provider served the request.",
+    "Chat requests. The provider is 'cache' for a saved answer, and 'none' if nobody answered.",
     ["team", "provider", "status"],
 )
 LATENCY = Histogram(
@@ -43,6 +43,12 @@ COST = Counter("gateway_cost_usd", "Cost in USD", ["team"])
 FALLBACKS = Counter(
     "gateway_fallbacks", "Requests served by a provider that wasn't the first choice", ["provider"]
 )
+CACHE_LOOKUPS = Counter(
+    "gateway_cache_lookups", "Requests that could have a saved answer, by result", ["result"]
+)
+CACHE_SAVED = Counter(
+    "gateway_cache_saved_usd", "What saved answers would have cost from a provider, in USD"
+)
 CIRCUIT_STATE = Gauge(
     "gateway_circuit_state",
     "Circuit breaker state: 0 closed, 1 half-open, 2 open",
@@ -57,8 +63,11 @@ SPENT_TODAY = Gauge("gateway_team_spent_today_usd", "Spent since midnight UTC, i
 
 def observe_request(record: UsageRecord, seconds: float) -> None:
     team = record.caller.team_name
-    provider = record.route.provider.name if record.route else "none"
+    provider = record.provider or "none"
     REQUESTS.labels(team, provider, record.status).inc()
+    if record.cached is not None:
+        LATENCY.labels(provider).observe(seconds)
+        CACHE_SAVED.inc(float(record.cached.cost_usd))
     if record.route is None:
         return
 
@@ -75,6 +84,10 @@ def observe_request(record: UsageRecord, seconds: float) -> None:
     COST.labels(team).inc(float(record.cost_usd))
     if record.route.is_fallback:
         FALLBACKS.labels(provider).inc()
+
+
+def observe_cache(hit: bool) -> None:
+    CACHE_LOOKUPS.labels("hit" if hit else "miss").inc()
 
 
 def observe_refusal(caller: Caller, status: str) -> None:
@@ -97,12 +110,12 @@ def describe_request(record: UsageRecord) -> None:
             "gen_ai.usage.output_tokens": usage.output_tokens,
         }
     )
-    if record.route is not None:
+    if record.provider and record.model:
         span.set_attributes(
             {
-                "gen_ai.provider.name": record.route.provider.name,
-                "gen_ai.request.model": record.route.target.model,
-                "gateway.fallback": record.route.is_fallback,
+                "gen_ai.provider.name": record.provider,
+                "gen_ai.request.model": record.model,
+                "gateway.fallback": record.route.is_fallback if record.route else False,
             }
         )
 

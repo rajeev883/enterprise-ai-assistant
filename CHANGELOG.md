@@ -69,6 +69,11 @@
   removes answer sentences that their cited passage doesn't support.
 - RAG eval: 50 questions on 189 public GitLab handbook documents, with results in
   `docs/rag-eval.md`. The answer eval can stop at a rate limit and carry on later.
+- Saved answers in the gateway. An identical request within an hour gets the first answer again,
+  also as a stream, for $0 and without a provider. It covers `smart`, `cheap` and `local` at
+  temperature 0 without tools. The private aliases, the agents' own steps and the evals never
+  use it. `CACHE_TTL_SECONDS=0` turns it off, and `Cache-Control: no-store` does so for one
+  request. The answer details in the chat and the privacy page mention it.
 
 ### Changed
 

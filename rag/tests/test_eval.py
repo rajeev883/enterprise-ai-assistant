@@ -1,6 +1,8 @@
+import httpx
 import pytest
 
 from app.documents import Block, Chunk, Document
+from app.gateway import Gateway
 from eval.fetch_corpus import _page_url
 from eval.run import read_judgement, summarize_answers
 from eval.scoring import (
@@ -77,3 +79,18 @@ def test_summary_counts_each_kind_of_question_once() -> None:
 )
 def test_page_urls(path: str, page: str) -> None:
     assert _page_url(path) == f"https://handbook.gitlab.com/handbook/{page}/"
+
+
+@pytest.mark.parametrize(("use_cache", "header"), [(True, None), (False, "no-store")])
+async def test_the_eval_can_turn_off_saved_answers(use_cache: bool, header: str | None) -> None:
+    sent = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        sent.append(request.headers.get("cache-control"))
+        choice = {"message": {"content": "Hi"}, "finish_reason": "stop"}
+        return httpx.Response(200, json={"choices": [choice]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+        gateway = Gateway(client, "http://gateway", "key", use_cache)
+        assert await gateway.complete("smart", "system", "user", 9) == "Hi"
+    assert sent == [header]

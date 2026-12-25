@@ -34,8 +34,10 @@ class FakeProvider:
         self.app = FastAPI()
         self.app.post("/chat/completions")(self.chat)
         self.closed_early = threading.Event()
+        self.calls = 0
 
     async def chat(self, request: Request):
+        self.calls += 1
         body = await request.json()
         match body["model"]:
             case "down":
@@ -190,6 +192,8 @@ def running_gateway() -> Iterator[Gateway]:
                     ]
                     for m in ("down", "bad-key", "breaks")
                 },
+                # Only requests with temperature 0 use the cache, so other tests don't meet it.
+                "cached_aliases": ["ok", "breaks", "down-then-ok"],
                 "prices_per_1m_usd": {
                     "fake": dict.fromkeys(BEHAVIOURS, price),
                     "backup": {"ok": price},

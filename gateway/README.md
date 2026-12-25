@@ -5,10 +5,10 @@ app switches to it by changing one address. It adds team keys, budgets, rate lim
 failover between providers, and a record of what each call cost.
 
 ```
-request -> key -> budget -> rate limit -> first provider in the alias's chain -> answer
-                                              | fails
-                                              v
-                                          next provider
+request -> key -> budget -> rate limit -> saved answer? -> first provider in the chain -> answer
+                                              | yes             | fails
+                                              v                 v
+                                            answer          next provider
 ```
 
 To start it and create a team key, follow the [quick start](../README.md#quick-start). It
@@ -49,6 +49,26 @@ leaves out providers that have no key.
 
 Costs come from `prices_per_1m_usd` in `models.yaml`. Update it when a provider
 changes its prices, then restart the gateway.
+
+## Saved answers
+
+The same request again gets the first answer from Redis, for $0 and without a provider.
+That happens when all of these are true:
+
+- the alias is in `cached_aliases` in `models.yaml`: `smart`, `cheap` and `local`
+- `temperature` is 0, and the request has no tools
+- the same team asked exactly the same less than an hour ago
+- the alias's first choice wrote the answer, and it was complete
+
+| Setting | Effect |
+|---|---|
+| `CACHE_TTL_SECONDS` in `.env` | How long answers are kept. 0 turns the cache off |
+| Header `Cache-Control: no-store` | This request neither reads nor saves an answer |
+| Header `Cache-Control: no-cache` | This request gets a new answer, which replaces the saved one |
+
+`x-gateway-cache` in the response says `hit`, `miss` or `off`. A hit also has
+`x-gateway-provider: cache` and its `age` in seconds. It counts as one request for the rate
+limit, but its tokens and cost are 0. The `usage` in the body is that of the first answer.
 
 ## When a provider fails
 
