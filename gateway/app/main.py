@@ -24,18 +24,22 @@ from app import admin, status, telemetry, tracing
 from app.auth import AdminDisabled, InvalidAdminKey, InvalidApiKey, Team, require_team
 from app.breaker import CircuitBreaker
 from app.budgets import (
+    CACHE,
     BudgetExceeded,
     UsageRecord,
     check_budget,
     estimate_input_tokens,
     spend_by_team,
 )
+from app.cache import CacheControl, CachedAnswer, CacheStatus, ResponseCache, ttl_from
 from app.config import GatewayConfig, load_config
 from app.db import Pool, migrate, open_pool, sync_prices
 from app.providers.base import (
+    CompletionResult,
     ProviderError,
     ProviderRejected,
     ProviderTimeout,
+    StreamEnd,
     StreamEvent,
     TextDelta,
     ToolCall,
@@ -88,6 +92,9 @@ def create_app(
             app.state.pool = pool
             app.state.breaker = breaker
             app.state.limiter = RateLimiter(redis_client)
+            app.state.cache = ResponseCache(
+                redis_client, gateway_config.cached_aliases, ttl_from(settings)
+            )
             app.state.admin_key = settings.get("ADMIN_API_KEY", "").strip()
             app.state.router = Router(gateway_config, client, settings, breaker)
             app.state.started_at = int(time.time())
@@ -171,7 +178,7 @@ async def chat_completions(body: ChatCompletionRequest, request: Request, caller
     internal = body.to_internal()
     estimate = estimate_input_tokens(internal)
 
-    router.chain(body.model)  # an unknown alias shouldn't use up the rate limit
+    first_choice = router.chain(body.model)[0]  # an unknown alias shouldn't use up the rate limit
     record = UsageRecord(caller, body.model, estimate)
     try:
         with tracing.tracer.start_as_current_span("check budget and limits"):
@@ -183,18 +190,34 @@ async def chat_completions(body: ChatCompletionRequest, request: Request, caller
     except RateLimited:
         telemetry.observe_refusal(caller, "rate_limited")
         raise
+
+    cache: ResponseCache = state.cache
+    control = CacheControl.parse(request.headers.get("cache-control", ""))
+    key = cache.key(caller.team_id, body.model, first_choice, internal)
+    if key and control.read:
+        record.cached = await cache.get(key)
+        telemetry.observe_cache(hit=record.cached is not None)
+    save_as = key if control.write else None
+    cache_status: CacheStatus = "hit" if record.cached else "miss" if save_as else "off"
+
     completion_id = f"chatcmpl-{uuid.uuid4().hex}"
     created = int(time.time())
 
     if not body.stream:
         try:
-            route, result = await router.complete(body.model, internal)
-            record.route, record.usage, record.status = route, result.usage, "ok"
-            record.output_chars = len(result.text) + sum(
-                len(call.arguments) for call in result.tool_calls
-            )
+            if record.cached:
+                result = _result_of(record.cached)
+                record.status = "ok"
+            else:
+                record.route, result = await router.complete(body.model, internal)
+                record.usage, record.status = result.usage, "ok"
+                record.output_chars = len(result.text) + sum(
+                    len(call.arguments) for call in result.tool_calls
+                )
         finally:
             await _finish(record, state.pool, state.limiter)
+        if save_as and record.route:
+            await cache.save(save_as, record.route, result, record.cost_usd)
         message: dict[str, Any] = {"role": "assistant", "content": result.text}
         if result.tool_calls:
             message["content"] = result.text or None
@@ -204,7 +227,7 @@ async def chat_completions(body: ChatCompletionRequest, request: Request, caller
                 "id": completion_id,
                 "object": "chat.completion",
                 "created": created,
-                "model": route.target.model,
+                "model": record.model,
                 "choices": [
                     {
                         "index": 0,
@@ -216,34 +239,39 @@ async def chat_completions(body: ChatCompletionRequest, request: Request, caller
                 "usage": usage_body(result.usage),
             },
             # Lets the agent service add up what one of its runs has cost.
-            headers=_route_headers(route) | {"x-gateway-cost-usd": f"{record.cost_usd:f}"},
+            headers=_answer_headers(record, cache_status)
+            | {"x-gateway-cost-usd": f"{record.cost_usd:f}"},
         )
 
     # This returns once the first token is in, so a failure before that point
     # fails over, or gives the caller a real error status instead of a 200.
     try:
-        route, events = await router.stream(body.model, internal)
+        if record.cached:
+            events = _replay(record.cached)
+        else:
+            record.route, events = await router.stream(body.model, internal)
     except BaseException:
         await _finish(record, state.pool, state.limiter)
         raise
-    record.route, record.first_token_at = route, time.monotonic()
+    record.first_token_at = time.monotonic()
     chunk_base = {
         "id": completion_id,
         "object": "chat.completion.chunk",
         "created": created,
-        "model": route.target.model,
+        "model": record.model,
     }
     include_usage = body.stream_options is not None and body.stream_options.include_usage
     return StreamingResponse(
         _sse(
-            _recorded(events, record, state.pool, state.limiter),
+            _recorded(events, record, state.pool, state.limiter, cache, save_as),
             record,
             chunk_base,
             include_usage,
         ),
         media_type="text/event-stream",
         # Stops nginx-style proxies from holding tokens back.
-        headers=_route_headers(route) | {"cache-control": "no-cache", "x-accel-buffering": "no"},
+        headers=_answer_headers(record, cache_status)
+        | {"cache-control": "no-cache", "x-accel-buffering": "no"},
     )
 
 
@@ -252,24 +280,47 @@ async def _recorded(
     record: UsageRecord,
     pool: Pool,
     limiter: RateLimiter,
+    cache: ResponseCache,
+    save_as: str | None,
 ) -> AsyncGenerator[StreamEvent, None]:
-    """Pass a stream through and save its usage however it ends."""
+    """Pass a stream through and save its usage however it ends.
+
+    The answer itself is kept for the cache only if the stream reached its end.
+    """
+    pieces: list[str] = []
+    finish_reason = None
     record.status = "cancelled"  # unless the stream gets further than this
     try:
         async with aclosing(events):
             async for event in events:
                 if isinstance(event, TextDelta):
                     record.output_chars += len(event.text)
+                    if save_as:
+                        pieces.append(event.text)
                 elif isinstance(event, ToolCall):
                     record.output_chars += len(event.arguments)
                 else:
                     record.usage, record.status = event.usage, "ok"
+                    finish_reason = event.finish_reason
                 yield event
     except ProviderError:
         record.status = "interrupted"
         raise
     finally:
         await _finish(record, pool, limiter)
+    if save_as and record.route and record.usage and finish_reason:
+        result = CompletionResult("".join(pieces), finish_reason, record.usage)
+        await cache.save(save_as, record.route, result, record.cost_usd)
+
+
+def _result_of(answer: CachedAnswer) -> CompletionResult:
+    return CompletionResult(answer.text, "stop", answer.usage)  # only whole answers are saved
+
+
+async def _replay(answer: CachedAnswer) -> AsyncGenerator[StreamEvent, None]:
+    """A saved answer as a stream. In one piece: pretending to type would only add waiting."""
+    yield TextDelta(answer.text)
+    yield StreamEnd("stop", answer.usage)
 
 
 async def _finish(record: UsageRecord, pool: Pool, limiter: RateLimiter) -> None:
@@ -285,6 +336,19 @@ async def _finish(record: UsageRecord, pool: Pool, limiter: RateLimiter) -> None
         )
     telemetry.observe_request(record, time.monotonic() - record.started)
     telemetry.describe_request(record)
+
+
+def _answer_headers(record: UsageRecord, cache_status: CacheStatus) -> dict[str, str]:
+    headers = {"x-gateway-cache": cache_status}
+    if record.cached:
+        return headers | {
+            "x-gateway-provider": CACHE,
+            "x-gateway-fallback": "false",
+            "x-gateway-provider-ms": "0.0",
+            "age": str(record.cached.age_seconds),
+        }
+    assert record.route is not None
+    return headers | _route_headers(record.route)
 
 
 def _route_headers(route: Route) -> dict[str, str]:

@@ -20,10 +20,14 @@ class GatewayError(Exception):
 
 
 class Gateway:
-    def __init__(self, client: httpx.AsyncClient, url: str, api_key: str) -> None:
+    def __init__(
+        self, client: httpx.AsyncClient, url: str, api_key: str, use_cache: bool = True
+    ) -> None:
+        """The eval turns the gateway's cache off, because it measures the model."""
         self._client = client
         self._url = url
         self._api_key = api_key
+        self._use_cache = use_cache
 
     async def complete(self, model: str, system: str, user: str, max_tokens: int) -> str:
         started = time.perf_counter()
@@ -82,6 +86,8 @@ class Gateway:
         if stream:
             body["stream_options"] = {"include_usage": True}  # it carries the cost
         headers = {"authorization": f"Bearer {self._api_key}"} | tracing.headers()
+        if not self._use_cache:
+            headers["cache-control"] = "no-store"
         url = f"{self._url}/chat/completions"
         try:
             async with self._client.stream("POST", url, headers=headers, json=body) as response:

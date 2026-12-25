@@ -64,6 +64,7 @@ _PROVIDERS = {
     "openrouter": "OpenRouter",
     "nvidia": "NVIDIA",
     "bedrock": "Amazon Bedrock",
+    "cache": "Saved answers",
 }
 
 

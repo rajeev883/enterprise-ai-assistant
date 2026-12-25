@@ -38,6 +38,12 @@ def _steps(answer: Answer, details: dict[str, Any]) -> list[str]:
     found = f"kept the best {count} passages" if count else "found nothing"
     steps = [f"The search took {seconds(details['search_seconds'])} and {found}."]
     for call, did in zip(details["calls"], _DID, strict=False):
+        if call["provider"] == "cache":
+            steps.append(
+                f"**Saved answer**: {plain(call['model'])} {did} when this was last asked, so "
+                "the AI wasn't asked again."
+            )
+            continue
         who = f"**{plain(provider_name(call['provider']))}** ({plain(call['model'])})"
         backup = " It stood in for the first choice." if call["from_backup"] else ""
         steps.append(f"{who} {did} in {seconds(call['seconds'])}.{backup}")

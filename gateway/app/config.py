@@ -76,6 +76,7 @@ class GatewayConfig(_Strict):
     routing: RoutingConfig = RoutingConfig()
     providers: dict[str, ProviderConfig]
     aliases: dict[str, list[Target]]
+    cached_aliases: frozenset[str] = frozenset()
     prices_per_1m_usd: dict[str, dict[str, Price]] = Field(default_factory=dict)
 
     @model_validator(mode="after")
@@ -89,6 +90,8 @@ class GatewayConfig(_Strict):
                 # Without a price, a team could spend on this model for free.
                 if target.model not in self.prices_per_1m_usd.get(target.provider, {}):
                     raise ValueError(f"no price for {target.provider} model '{target.model}'")
+        if unknown := self.cached_aliases - self.aliases.keys():
+            raise ValueError(f"cached_aliases has unknown aliases: {', '.join(sorted(unknown))}")
         return self
 
 

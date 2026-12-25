@@ -10,6 +10,7 @@ from typing import Literal
 import asyncpg
 
 from app.auth import Caller
+from app.cache import CachedAnswer
 from app.db import Pool
 from app.providers.base import CompletionRequest, Usage
 from app.routing import Route
@@ -17,6 +18,9 @@ from app.routing import Route
 logger = logging.getLogger("gateway")
 
 Status = Literal["ok", "error", "interrupted", "cancelled"]
+
+# Stands in the place of the provider when a saved answer was given.
+CACHE = "cache"
 
 # Months follow UTC, whatever time zone the database server uses.
 MONTH_START = "date_trunc('month', now(), 'UTC')"
@@ -67,14 +71,29 @@ class UsageRecord:
     estimated_input_tokens: int
     started: float = field(default_factory=time.monotonic)
     route: Route | None = None
+    cached: CachedAnswer | None = None  # set instead of the route
     usage: Usage | None = None
     output_chars: int = 0
     first_token_at: float | None = None
     status: Status = "error"
     cost_usd: Decimal = Decimal(0)
 
+    @property
+    def provider(self) -> str | None:
+        if self.cached:
+            return CACHE
+        return self.route.provider.name if self.route else None
+
+    @property
+    def model(self) -> str | None:
+        if self.cached:
+            return self.cached.model
+        return self.route.target.model if self.route else None
+
     def billable_usage(self) -> Usage:
         """The provider's count or, if the answer was cut short, an estimate.
+
+        A saved answer used no tokens and costs nothing.
 
         The provider bills for an answer that was cut short. Counting it as zero
         would let a caller avoid its budget by disconnecting early.
@@ -104,8 +123,8 @@ class UsageRecord:
                 self.caller.team_id,
                 self.caller.key_id,
                 self.alias,
-                self.route.provider.name if self.route else None,
-                self.route.target.model if self.route else None,
+                self.provider,
+                self.model,
                 usage.input_tokens,
                 usage.output_tokens,
                 _ms(self.started, now),

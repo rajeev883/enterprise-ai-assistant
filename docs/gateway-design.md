@@ -192,11 +192,67 @@ to its size and then holds the average rate.
   is taken first and corrected afterwards. The bucket may go below zero, and the
   team then waits until it has refilled.
 
+## Saved answers: exact match only
+
+People ask the same things. For a repeated question, the slowest and only paid step is the
+model, so the gateway keeps answers in Redis for an hour and gives them again. A hit takes
+milliseconds instead of seconds and costs nothing.
+
+The key is a SHA-256 hash of everything that shapes the answer: messages, `max_tokens`,
+`top_p`, `stop`, the alias, and the model behind it with its options. Changing the model in
+`models.yaml` therefore starts afresh.
+
+- **Why not by similar meaning?** A semantic cache compares embeddings and gets more hits.
+  But "limit for hotels in Pune" and "in Paris" are very similar and have different
+  answers. A wrong hit is a wrong answer that looks right.
+- **Temperature 0 only.** A higher one, or none, asks for variety.
+- **No tools.** A tool call is a step in a live task. The agents send `no-store` for all their
+  steps too, because a step that failed must not get the same reply again. So do the evals,
+  which measure the model.
+- **Only complete answers from the first choice.** A backup may be a weaker model, and its
+  answer would outlive the outage. The price is that repeats aren't saved during one.
+- **Each team has its own.** With a shared cache, a fast reply would reveal what another
+  team had asked.
+- **Not for `private-*`.** Its users were told that their questions and answers aren't
+  saved. So guests' repeated questions still cost money.
+
+### Streams are saved too
+
+The chat streams its answers, so leaving streams out would miss most repeats. The gateway
+collects the text while passing it on and saves it only after a proper end. A hit is sent in
+one piece, since imitating typing would only add waiting. Streamed and whole requests share
+the same saved answer.
+
+### What a hit costs
+
+A hit passes the same checks as any request. It takes one request from the rate limit, because
+the gateway still does work. Its estimated tokens are given back and its cost is $0, because no
+provider was paid. A team without budget gets a 402 even if an answer is saved. Serving it
+would be free, but "over budget" would then sometimes work and sometimes not.
+
+Hits are in `usage_logs` with the provider `cache`, 0 tokens and $0, so budgets stay exact
+and the status page counts them. `gateway_cache_lookups_total` gives the hit rate, and
+`gateway_cache_saved_usd_total` the money saved.
+
+### Can a saved answer be out of date?
+
+The usual danger is small here. Document search puts the passages it found into the prompt,
+so a changed passage changes the key, and the old answer is never found again. What remains
+is anything outside the prompt, and a poor answer that repeats for up to an hour.
+`no-cache` asks for a new one. A longer time would give more hits and keep mistakes longer.
+
+### What a larger system would add
+
+Two identical requests at the same moment both go to the provider. A short lock in Redis
+would let the second wait for the first. The cache also shares its Redis with rate limits
+and the agents' queue. Answers over 20,000 characters aren't saved and all of them
+expire, but at high traffic it should have its own Redis that drops the least used answers.
+
 ## What happens when a datastore is down
 
 | Down | Effect | Why |
 |---|---|---|
-| Redis | Requests continue without rate limits or the circuit breaker | Budgets still cap the cost, so staying up is worth more |
+| Redis | Requests continue without rate limits, the circuit breaker or saved answers | Budgets still cap the cost, so staying up is worth more |
 | Postgres | Requests get a 503 | Nobody can be authenticated or billed |
 
 ## What is logged
