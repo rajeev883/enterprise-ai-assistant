@@ -65,10 +65,25 @@ async def test_refusal_is_passed_on_without_a_check() -> None:
     assert len(prompts) == 1
 
 
-async def test_partly_covered_question_says_so() -> None:
-    answer, _ = await run(f"The limit is $200 [1].\n{NOT_FOUND}", "1: SUPPORTED")
-    assert answer.confidence == "low"
+@pytest.mark.parametrize(
+    "missing", ["\nNOT COVERED: the breakfast limit", " **Not covered:** Breakfast. Does it count?"]
+)
+async def test_partly_covered_question_says_so(missing: str) -> None:
+    answer, _ = await run(f"The limit is $200 [1].{missing}", "1: SUPPORTED")
+    assert (answer.confidence, answer.removed) == ("low", [])
     assert answer.text.startswith("The limit is $200 [1].") and answer.text.endswith(NOT_FOUND)
+    assert "reakfast" not in answer.text  # nothing has checked the model's own words
+
+
+@pytest.mark.parametrize("end", [NOT_FOUND, "NOT COVERED: none.", "**NOT COVERED:** Nothing"])
+async def test_refusal_after_a_full_answer_is_dropped(end: str) -> None:
+    answer, _ = await run(f"The limit is $200 [1].\n\n{end}", "1: SUPPORTED")
+    assert (answer.text, answer.confidence) == ("The limit is $200 [1].", "high")
+
+
+async def test_only_a_missing_part_is_a_refusal() -> None:
+    answer, _ = await run("NOT COVERED: the hotel limit")
+    assert (answer.text, answer.confidence, answer.removed) == (NOT_FOUND, "none", [])
 
 
 async def test_lead_in_is_kept_with_its_list() -> None:
