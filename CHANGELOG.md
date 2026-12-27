@@ -77,6 +77,8 @@
 
 ### Changed
 
+- The README starts with how to try the live site and where to look in the code. The setup
+  steps moved to `docs/setup.md`.
 - The Chat page has a menu with 10 questions and one with 5 tasks, all from the tests that came
   out right. The Admin page has live charts, and links to Grafana and the traces that work
   through SSH. The example cards, the front page and the demo script use tested examples too.
