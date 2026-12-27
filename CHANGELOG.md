@@ -107,6 +107,8 @@
 
 ### Fixed
 
+- Complete answers no longer end with "Part of the question isn't covered". The model often
+  added that it found nothing, and the code believed it. Now it has to name what is missing.
 - A text made of thousands of brackets or spaces could keep the UI busy for minutes for everyone.
 - An error of an AI provider was shown to visitors as it came, which could name the account.
 - A task with a zero byte or a huge ticket number ended in an error of the database.
