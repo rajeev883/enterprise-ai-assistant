@@ -11,7 +11,7 @@ request -> key -> budget -> rate limit -> saved answer? -> first provider in the
                                             answer          next provider
 ```
 
-To start it and create a team key, follow the [quick start](../README.md#quick-start). It
+To start it and create a team key, follow the [setup guide](../docs/setup.md). It
 runs at <http://localhost:8000>, with its API described at <http://localhost:8000/docs>.
 
 ## Endpoints

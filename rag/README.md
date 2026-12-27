@@ -17,7 +17,7 @@ check go through the [LLM gateway](../gateway/).
 ## Run it
 
 Set up the gateway and create a team key first, as in the
-[main README](../README.md#quick-start). Put the key in `.env` as
+[setup guide](../docs/setup.md). Put the key in `.env` as
 `GATEWAY_API_KEY`, then:
 
 ```

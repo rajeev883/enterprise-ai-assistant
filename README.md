@@ -8,13 +8,56 @@ do the work that follows, such as replying to a ticket, and asks a person before
 changes anything. Behind it, a gateway keeps AI costs within each team's budget and switches
 to another provider when one fails.
 
-**Live site:** <https://raj-enterprise-assistant.duckdns.org> (sign-in by invitation, access on
-request) · **2-minute demo video:** pending
+**Built with** Python, FastAPI, LangGraph, ChromaDB, Postgres, Redis, Celery, Streamlit,
+OpenTelemetry, Grafana, Docker and AWS.
+
+**[Open the live site](https://raj-enterprise-assistant.duckdns.org)** (no account needed) ·
+[Results](#results) · [Architecture](#architecture) · [Where to look in the code](#where-to-look-in-the-code) ·
+[Run it yourself](docs/setup.md)
 
 ![The agents have written an email and wait for approval](docs/images/ui-approval.png)
 
 *The agents read a ticket, looked up the rule and wrote a reply. Nothing is sent until a
 person approves. (Screenshot with a stand-in for the model.)*
+
+## Try it in two minutes
+
+1. Open <https://raj-enterprise-assistant.duckdns.org> and click **Try it**. You get 5 questions
+   a day without an account. An AI provider answers them, so don't type anything private.
+2. Ask **"How early do I have to book an international flight?"** The documents are GitLab's
+   public handbook, and the answer should be 21 days.
+3. Click a source under the answer to read the passage it came from. **How this answer was made**
+   shows what the search found and which models wrote and checked the answer.
+4. Ask **"What is the capital of Australia?"** It isn't in the documents, so the assistant should
+   say that it can't find it instead of answering from memory.
+
+The agents, shown in the picture above, need a Google sign-in by invitation, because one task
+takes about ten AI requests. The server is sometimes switched off to save cost. If the site doesn't
+open, the pictures on this page show it, and [it runs on your own computer](docs/setup.md) too.
+
+## Results
+
+| Measured | Result |
+|---|---|
+| Time the gateway adds, at 50 requests a second | 5.3 ms at p50, 8.0 ms at p95, 10.6 ms at p99 |
+| Main provider killed during the load test | 3,001 of 3,001 requests still answered |
+| Right passage in the top 5, on 42 questions | 81% with hybrid search and reranking, 69% with dense search only |
+| Correct answers, on 42 questions that the documents answer | 32 (76%), 3 more partly correct |
+| Questions refused that the documents don't answer | 8 of 8 |
+| Team of agents against a single agent, on 12 tasks | 7 against 12: **the single agent won** |
+
+- **Gateway:** the providers were mocks that answer in 200 ms, on one 4-core machine.
+  [Method and all numbers](loadtests/README.md).
+- **Answers:** `gpt-oss-120b` wrote and graded them, so Claude also read all 42. In half of the ten
+  misses, the search didn't find the right passage. [What went wrong](docs/rag-eval.md#answers).
+- **Agents:** the simpler design won, at 38% of the cost. The team's supervisor often had an
+  email written before anyone had looked up the rule, and its reviewer let that pass. With a small
+  local model it was the other way round, 6 for the team and 4 for the single agent.
+  [What each got wrong](docs/agents-eval.md).
+
+![Dashboard while the main provider is killed: traffic moves to the backup](docs/images/gateway-dashboard.png)
+
+*The load test: the main provider (blue) is killed, and the backup (orange) takes over.*
 
 ## Architecture
 
@@ -40,73 +83,18 @@ flowchart TB
 | [Observability](observability/) | One trace per request across all services, four dashboards, and logs that carry the trace's id | OpenTelemetry, Jaeger, Prometheus, Grafana |
 | [Deployment](deploy/) | One script sets up a server with HTTPS | Docker Compose, Caddy |
 
-## Results
+## Where to look in the code
 
-| Measured | Result |
+| To see | Open |
 |---|---|
-| Time the gateway adds, at 50 requests a second | 5.3 ms at p50, 8.0 ms at p95, 10.6 ms at p99 |
-| Main provider killed during the load test | 3,001 of 3,001 requests still answered |
-| Right passage in the top 5, on 42 questions | 81% with hybrid search and reranking, 69% with dense search only |
-| Correct answers, on 42 questions that the documents answer | 32 (76%), 3 more partly correct |
-| Questions refused that the documents don't answer | 8 of 8 |
-| Team of agents against a single agent, on 12 tasks | 7 against 12: **the single agent won** |
-
-### Gateway
-
-| At 50 requests a second for 60 seconds | Success rate | Total p50 | p95 | p99 | Overhead p50 | p95 | p99 |
-|---|---|---|---|---|---|---|---|
-| Steady load | 100% of 3,001 | 208 ms | 211 ms | 214 ms | 5.3 ms | 8.0 ms | 10.6 ms |
-| Main provider killed after 20 seconds | 100% of 3,001 | 208 ms | 211 ms | 216 ms | 5.2 ms | 8.2 ms | 11.7 ms |
-
-Overhead is the total time minus the provider's own. The providers were mocks that answer in
-200 ms, everything shared one 4-core machine, and tracing was off. [Method, limits, and how to
-run it yourself](loadtests/README.md).
-
-![Dashboard while the main provider is killed: traffic moves to the backup](docs/images/gateway-dashboard.png)
-
-*The main provider (blue) is killed, and the backup (orange) takes over.*
-
-### Document search
-
-189 documents from GitLab's public handbook, and 42 questions that they answer:
-
-| Search | Recall@5 | MRR@10 |
-|---|---|---|
-| Dense only | 0.690 | 0.499 |
-| BM25 only | 0.548 | 0.382 |
-| Hybrid | 0.762 | 0.481 |
-| **Hybrid + rerank** | **0.810** | **0.662** |
-
-Recall@5 is how often the right passage is in the top 5. MRR@10 is higher the closer it is to
-first place. [Method, chunking comparison and what it still misses](docs/rag-eval.md).
-
-The answers themselves, written by `gpt-oss-120b`:
-
-| Answers | Result |
-|---|---|
-| Correct | 32 of 42 |
-| Partly correct | 3 of 42 |
-| Wrong | 5 of 42 |
-| Refused, although the documents have the answer | 2 of 42 |
-| Questions without an answer in the documents, refused | 8 of 8 |
-| Sentences that their cited passage supports | 45 of 45 |
-
-In half of the ten misses, the search didn't find the right passage. The same model wrote and
-graded the answers, so Claude also read all 42. [What went wrong](docs/rag-eval.md#answers).
-
-### Agents
-
-12 tasks with `gpt-oss-120b`, one run each:
-
-| System | Tasks done | Model calls | Tokens | Time | Cost per task |
-|---|---|---|---|---|---|
-| Team of agents | 7 of 12 | 8.2 | 6,737 | 9 s | $0.0020 |
-| Single agent | 12 of 12 | 3.8 | 3,186 | 5 s | $0.0008 |
-
-**The simpler design won, at 38% of the cost.** The team's supervisor often had an email written
-before anyone had looked up the rule, and its reviewer let that pass. With a small local model it
-was the other way round: 6 for the team and 4 for the single agent, which rarely looked anything
-up. [What each got wrong](docs/agents-eval.md).
+| Retries, failover and the circuit breaker | [routing.py](gateway/app/routing.py), [breaker.py](gateway/app/breaker.py) |
+| Search by meaning and by keyword, then reranking | [retrieval.py](rag/app/retrieval.py) |
+| How each sentence is checked against its source | [answer.py](rag/app/answer.py) |
+| The team of agents as a graph, and the loop each agent runs | [graph.py](agents/app/graph.py), [loop.py](agents/app/loop.py) |
+| What happens when a person approves or rejects | [approvals.py](agents/app/approvals.py) |
+| How answers and agents are measured | [rag/eval](rag/eval/), [agents/eval](agents/eval/) |
+| Tests and the full run through the UI | [ci.yml](.github/workflows/ci.yml), [test_e2e.py](ui/tests/test_e2e.py) |
+| What protects the public site | [security.md](docs/security.md) |
 
 ## When things go wrong
 
@@ -172,122 +160,11 @@ it misses, and document permissions.
 *The agents' dashboard. Both pictures are from test runs with a stand-in for the model, so
 their numbers aren't results. [More](observability/README.md).*
 
-## Quick start
+## Run it yourself
 
-You need Docker Desktop and 8 GB of memory. The commands work in PowerShell, macOS and
-Linux. The first builds take longest: document search alone downloads about 1 GB.
-
-```
-git clone https://github.com/rajeev883/enterprise-ai-assistant.git
-cd enterprise-ai-assistant
-cp .env.example .env
-```
-
-Open `.env` and set:
-
-- the key of at least one model provider. Gemini, Groq, Cloudflare and OpenRouter have
-  free tiers, and each one you set backs up the others. `.env` says where to get them.
-- `ADMIN_API_KEY`, to a long random value you make up
-
-Then start Postgres, Redis and the gateway:
-
-```
-docker compose --profile gateway up -d --build --wait
-```
-
-Check it at <http://localhost:8000/health>. `configured_providers` should list
-the provider whose key you set.
-
-### Create a team and its key
-
-Every request needs a team's API key. Open the UI at <http://localhost:8501> and go
-to **Admin**:
-
-1. Enter your `ADMIN_API_KEY`.
-2. Give your team a name and a monthly budget, then click **Create the team and a key**.
-3. Copy the `GATEWAY_API_KEY=...` line it shows into `.env`. The key is shown only once.
-
-The same is possible without the UI, through the `/admin` endpoints at
-<http://localhost:8000/docs>.
-
-### Send a request
-
-In PowerShell (on macOS and Linux, use `export GATEWAY_API_KEY=gw_...`):
-
-```
-$env:GATEWAY_API_KEY = "gw_..."
-pip install openai
-python gateway/examples/chat.py "Explain what an LLM gateway does" cheap
-```
-
-### Ask your documents
-
-With the key in `.env`, start the RAG service and index the example documents:
-
-```
-docker compose --profile rag up -d --build --wait
-docker compose exec rag python -m eval.fetch_corpus
-```
-
-Ask questions on the UI's **Chat** page, <http://localhost:8501>.
-[More about the RAG service](rag/README.md).
-
-### Give the agents a task
-
-```
-docker compose --profile agents up -d --build --wait
-```
-
-On the **Chat** page, choose **Give the agents a task** and send "Tell the person
-who opened ticket 1002 by email what they have to do". The agents look it up, write the email
-and wait for your approval. [The same through the API](agents/README.md#run-it).
-
-### Turn on the login
-
-Without a login, there is one user and the UI opens on your own computer only. To let others
-sign in with their Google account, follow [the steps for the UI](ui/README.md#turn-on-the-login).
-
-### Put it online
-
-[One script](deploy/README.md) sets up a server with HTTPS and the login.
-
-### After a change
-
-After changing `.env`, run the `docker compose` command again. After changing
-`gateway/config/models.yaml`, run `docker compose restart gateway`.
-
-### With a local model instead of a key
-
-This needs up to 3 GB more memory. The Ollama image takes about 9 GB of disk and
-the model another 1.3 GB, so use a hosted key if space is tight.
-
-```
-docker compose --profile gateway --profile ollama up -d --build --wait
-docker compose exec ollama ollama pull llama3.2:1b
-python gateway/examples/chat.py "Say hello" local
-```
-
-### Dashboards and traces
-
-```
-docker compose --profile agents --profile observability up -d --build --wait
-```
-
-- <http://localhost:3000> has four dashboards: the gateway, document search, the agents,
-  and cost against budget.
-- <http://localhost:16686> shows each request as one trace, from the UI through the
-  agents and document search to the provider that answered. Choose the service `ui`.
-
-Neither needs a login. They use about 400 MB more memory.
-[More about them](observability/README.md).
-
-### Stopping
-
-```
-docker compose --profile agents --profile ollama --profile observability down
-```
-
-Your data stays in Docker volumes. Adding `-v` deletes it.
+You need Docker Desktop, 8 GB of memory and a key from one AI provider. Gemini and Groq have free
+tiers. [The setup guide](docs/setup.md) goes from the first command to the agents, the
+dashboards and a public server.
 
 ## Development
 
