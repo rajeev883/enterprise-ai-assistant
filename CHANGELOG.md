@@ -61,6 +61,7 @@
   where `deploy/aws.sh` creates, stops and starts the server.
 - A README for the front page with the architecture, all results and the design decisions, a
   script for the demo video in `docs/demo-script.md`, and a README for the gateway.
+- A demo video of 86 seconds with captions, linked at the top of the README.
 - **The agent service no longer reads `X-User-Id`.** With `AUTH_SECRET` set it needs a
   signed token from the UI, and without it everyone is the user `demo`.
 - CI that runs ruff, mypy and the tests.
