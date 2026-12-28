@@ -11,14 +11,16 @@ to another provider when one fails.
 **Built with** Python, FastAPI, LangGraph, ChromaDB, Postgres, Redis, Celery, Streamlit,
 OpenTelemetry, Grafana, Docker and AWS.
 
+**[Watch the demo](https://youtu.be/OUscSK6YCIc)** (86 seconds) ·
 **[Open the live site](https://raj-enterprise-assistant.duckdns.org)** (no account needed) ·
 [Results](#results) · [Architecture](#architecture) · [Where to look in the code](#where-to-look-in-the-code) ·
 [Run it yourself](docs/setup.md)
 
-![The agents have written an email and wait for approval](docs/images/ui-approval.png)
+[![Watch the demo video: the agents have written an email and wait for approval](docs/images/demo-video.jpg)](https://youtu.be/OUscSK6YCIc)
 
-*The agents read a ticket, looked up the rule and wrote a reply. Nothing is sent until a
-person approves. (Screenshot with a stand-in for the model.)*
+*The demo has captions and no sound. It shows a question with its
+source, one that the documents don't answer, and a ticket whose reply waits for approval. It was
+filmed with a small open model, Qwen 3.5 9B, and waiting time is cut.*
 
 ## Try it in two minutes
 
@@ -31,9 +33,9 @@ person approves. (Screenshot with a stand-in for the model.)*
 4. Ask **"What is the capital of Australia?"** It isn't in the documents, so the assistant should
    say that it can't find it instead of answering from memory.
 
-The agents, shown in the picture above, need a Google sign-in by invitation, because one task
+The agents, shown in the video above, need a Google sign-in by invitation, because one task
 takes about ten AI requests. The server is sometimes switched off to save cost. If the site doesn't
-open, the pictures on this page show it, and [it runs on your own computer](docs/setup.md) too.
+open, the video shows it, and [it runs on your own computer](docs/setup.md) too.
 
 ## Results
 
